@@ -43,10 +43,10 @@ export const kelpForestBiome = defineBiome({
   optics: KELP_FOREST_OPTICS,
   depthMode: 'directional',
   rampTransitions: { lo: [0.0, 0.22, 0.62], hi: [0.36, 0.72, 1.0] },
-  benthos: [benthos.rockOutcrops({ density: 1.25, sizeRange: [0.18, 0.42] })],
+  benthos: [benthos.rockOutcrops({ density: 1.85, sizeRange: [0.2, 0.46] })],
   flora: [
     flora.seagrass({ density: 0.9 }),
-    flora.kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [7, 11], reach: [85, 150] }),
+    flora.kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [8, 14], reach: [165, 290] }),
   ],
   fauna: [
     { species: species.garibaldi, mode: 'resident', habitat: 'canopy', minHabitatRadius: 60, count: [2, 4] },

@@ -33,10 +33,11 @@ test('kelpForest anchors onto outcrop habitats, emits canopy habitats, and sways
       { kind: 'outcrop', x: 350, y: 300, r: 75, tags: ['rock'] },
       { kind: 'outcrop', x: 820, y: 520, r: 90, tags: ['rock'] },
     ],
-    velocity: (_x, _y, z, t) => ({ vx: 18 * Math.cos(t) * (1 - 0.5 * z), vy: 6 * Math.sin(t), curl: 0 }),
+    surface: (_x, _y, t) => ({ elevation: 0, foam: 0, phase: t * 0.5, dir: { x: 1, y: 0 } }),
+    velocity: (_x, _y, z, t) => ({ vx: 18 * (0.28 + 0.72 * Math.cos(t)) * (1 - 0.5 * z), vy: 4 * Math.sin(t), curl: 0 }),
   });
 
-  const kelp = kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [6, 6] }).create({
+  const kelp = kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [8, 10], reach: [140, 200], submergedRatio: 0.35 }).create({
     world,
     width: 1200,
     height: 800,
@@ -48,9 +49,34 @@ test('kelpForest anchors onto outcrop habitats, emits canopy habitats, and sways
   assert.equal(canopies.length, 2, 'emits one canopy habitat per outcrop anchor');
   assert.equal(canopies[0].kind, 'canopy');
   assert.ok(canopies[0].tags?.includes('kelp'));
+  assert.ok(canopies[0].x > 350 + 30, 'canopy habitat shifts downstream along prevailing swell direction');
+  assert.ok(Math.abs(canopies[0].y - 300) < 10, 'canopy habitat aligns with horizontal swell');
 
-  world.emitDisturbance({ x: 360, y: 310, z: 0.1, vx: 0, vy: 0, radius: 100, strength: 1, kind: 'pointer' });
+  world.emitDisturbance({ x: 420, y: 305, z: 0.05, vx: 0, vy: 0, radius: 110, strength: 1, kind: 'pointer' });
   for (let i = 0; i < 30; i++) {
+    kelp.step(1 / 30, i / 30, world);
+  }
+  assert.equal(kelp.kind, 'kelp-forest');
+});
+
+test('kelpForest streams smoothly in unidirectional current biomes without outcrop anchors', () => {
+  const world = createWaterWorld({
+    optics: TEST_OPTICS,
+    getSize: () => ({ width: 1200, height: 800 }),
+    getDay: () => 0.7,
+    getFlowMeta: () => ({ strength: 1, downstream: { x: 0, y: 1 }, speed: 45, brisk: 1 }),
+    velocity: (_x, _y, z) => ({ vx: 0, vy: 45 * (1 - 0.4 * z), curl: 0 }),
+  });
+  const kelp = kelpForest({ density: 0.8, stalksPerCluster: [6, 8] }).create({
+    world,
+    width: 1200,
+    height: 800,
+    cell: 220,
+  });
+  kelp.resize?.(1200, 800, world);
+  const canopies = kelp.getHabitats?.() ?? [];
+  assert.ok(canopies.length >= 3, 'creates organic fallback kelp beds when no outcrops exist');
+  for (let i = 0; i < 20; i++) {
     kelp.step(1 / 30, i / 30, world);
   }
   assert.equal(kelp.kind, 'kelp-forest');

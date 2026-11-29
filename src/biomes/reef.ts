@@ -114,7 +114,7 @@ export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec)
       if (!grid) return { vx: 0, vy: 0, curl: 0 };
       const k = worldH() / stage.h;
       const a = surfAt(grid, swell, x * k, y * k, t);
-      const amp = 14 * a.H * Math.cos(a.th) * (1 - 0.55 * z);
+      const amp = 14 * a.H * (0.28 + 0.72 * Math.cos(a.th)) * (1 - 0.55 * z);
       return { vx: a.dirX * amp, vy: a.dirY * amp, curl: 0 };
     },
     surface: (x, y, t) => {
