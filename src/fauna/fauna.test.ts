@@ -1,0 +1,110 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createWaterWorld, type WaterOptics } from '../engine/world.ts';
+import { createCreature, stepCreature } from './engine.ts';
+import { species } from './species.ts';
+import type { SurfaceRing } from './types.ts';
+
+const TEST_OPTICS: WaterOptics = {
+  dayRamp: [
+    { at: 0, color: [0.5, 0.8, 0.8] },
+    { at: 1, color: [0.05, 0.35, 0.6] },
+  ],
+  nightRamp: [
+    { at: 0, color: [0.04, 0.1, 0.14] },
+    { at: 1, color: [0.02, 0.05, 0.09] },
+  ],
+  absorption: [0.6, 0.88, 1.0],
+  caustics: {
+    scale: 3.2,
+    width: [0.02, 0.05],
+    speed: 0.6,
+    dayColor: [0.4, 0.75, 0.85],
+    nightColor: [0.2, 0.4, 0.5],
+    glintStrength: 0.5,
+  },
+};
+
+function makeWorld() {
+  return createWaterWorld({
+    optics: TEST_OPTICS,
+    getSize: () => ({ width: 1200, height: 800 }),
+    getDay: () => 1,
+    getHabitats: () => [{ kind: 'shelter', x: 500, y: 400, r: 120, tags: ['coral'] }],
+  });
+}
+
+test('all built-in species (spine, winged, fluke) initialize and step cleanly without NaN', () => {
+  const world = makeWorld();
+  const list = Object.values(species).map((sp) =>
+    createCreature(sp, 400, 300, { home: sp.id === 'damsel' || sp.id === 'garibaldi' ? world.habitats[0] : undefined }),
+  );
+  const rings: SurfaceRing[] = [];
+  for (let step = 0; step < 30; step++) {
+    const nowMs = 1000 + step * 16.67;
+    for (let i = 0; i < list.length; i++) {
+      stepCreature(list[i], {
+        world,
+        all: list,
+        selfIndex: i,
+        pointer: null,
+        dt: 1 / 60,
+        nowMs,
+        width: 1200,
+        height: 800,
+        emitRing: (r) => rings.push({ ...r, age: 0 }),
+      });
+    }
+  }
+  for (const c of list) {
+    assert.ok(Number.isFinite(c.x) && Number.isFinite(c.y), `${c.species.id} position finite`);
+    assert.ok(Number.isFinite(c.z) && c.z >= 0 && c.z <= 1, `${c.species.id} depth z in [0,1]`);
+    assert.ok(c.segments.length >= 4, `${c.species.id} has segments`);
+    for (const p of c.shape) {
+      assert.ok(Number.isFinite(p.x) && Number.isFinite(p.y), `${c.species.id} shape point finite`);
+    }
+  }
+});
+
+test('humpbackWhale diveCycle emits surfacing blowhole ring when near z < 0.18', () => {
+  const world = makeWorld();
+  const whale = createCreature(species.humpbackWhale, 600, 400);
+  whale.z = 0.12;
+  whale.state.divePhase = 0; // peak surface
+  const rings: SurfaceRing[] = [];
+  stepCreature(whale, {
+    world,
+    all: [whale],
+    selfIndex: 0,
+    pointer: null,
+    dt: 1 / 60,
+    nowMs: 10000,
+    width: 1200,
+    height: 800,
+    emitRing: (r) => rings.push({ ...r, age: 0 }),
+  });
+  assert.equal(rings.length, 1);
+  assert.equal(rings[0].mist, true);
+  assert.ok(rings[0].maxRadius > 30);
+});
+
+test('mantaRay winged rig updates trailing whip tail and continuous wing phase', () => {
+  const world = makeWorld();
+  const manta = createCreature(species.mantaRay, 500, 400, { heading: { x: 1, y: 0 } });
+  const phase0 = manta.sway;
+  for (let i = 1; i <= 20; i++) {
+    stepCreature(manta, {
+      world,
+      all: [manta],
+      selfIndex: 0,
+      pointer: null,
+      dt: 1 / 60,
+      nowMs: 1000 + i * 16.67,
+      width: 1200,
+      height: 800,
+      emitRing: () => {},
+    });
+  }
+  assert.ok(manta.sway > phase0, 'wing flap phase advances');
+  assert.ok(manta.x > 500, 'manta glides forward along heading');
+});

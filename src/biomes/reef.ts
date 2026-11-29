@@ -1,0 +1,273 @@
+// Curated Reef biome: parameterized water.glsl with USE_SURF + USE_BENTHOS, composable benthos
+// stamps (defaulting to shelf coral, extensible with brain/staghorn/table coral or rocks),
+// wave refraction (surf.ts), and surface flecks/goo (beach.ts).
+import PRELUDE from '../water/prelude.glsl?raw';
+import SURF_GLSL from '../water/surf.glsl?raw';
+import WATER from '../engine/water.glsl?raw';
+import {
+  CELL,
+  WATER_SHADER_UNIFORMS,
+  cachedProgram,
+  createTarget,
+  deleteTarget,
+  setOpticsUniforms,
+  setSurfUniforms,
+  sizeTarget,
+  uploadSurfTexture,
+  type Target,
+} from '../engine/gl';
+import { createWaterWorld, type Habitat } from '../engine/world';
+import { BENTHOS_MAX_LIFT, benthos, benthosBed, composeBenthos } from '../benthos/index';
+import type { FloraInstance } from '../flora/types';
+import { species } from '../fauna/species';
+import { placeReefSwell } from '../water/reef';
+import { buildSurf, packSurf, surfAt, worldH, type SurfGrid } from '../water/surf';
+import { createSpray } from '../water/beach';
+import { stage } from '../water/stage';
+import { defineBiome, type BiomeCreateContext, type BiomeInstance, type BiomeSpec, type RenderSlots } from './types';
+
+const QUARTER = 4;
+
+export const REEF_OPTICS = {
+  dayRamp: [
+    { at: 0.0, color: [0.7, 0.86, 0.64] as const },
+    { at: 0.35, color: [0.42, 0.87, 0.8] as const },
+    { at: 0.7, color: [0.14, 0.62, 0.82] as const },
+    { at: 1.0, color: [0.08, 0.5, 0.76] as const },
+  ],
+  nightRamp: [
+    { at: 0, color: [0.027, 0.1, 0.14] as const },
+    { at: 1, color: [0.027, 0.1, 0.14] as const },
+  ],
+  absorption: [0.6, 0.88, 1.0] as const,
+  caustics: {
+    scale: 3.2,
+    width: [0.02475, 0.045] as const,
+    speed: 0.675,
+    offset: [17, 17] as const,
+    dayColor: [0.4, 0.75, 0.85] as const,
+    nightColor: [0.2, 0.42, 0.48] as const,
+    glintStrength: 0.5,
+    glintColor: [0.94, 0.98, 1.0] as const,
+    glintWidth: [0.044, 0.08] as const,
+  },
+  floorCausticDay: [1.6, 0.8] as const,
+  floorCausticNight: [1.0, 1.0] as const,
+  faunaLook: {
+    day: { vivid: 1.8, light: 1, glintAlpha: 0.5 },
+    night: { vivid: 1, light: 1, glintAlpha: 1 },
+  },
+} as const;
+
+const REEF_RAMP_TRANSITIONS = {
+  lo: [0.0, 0.2, 0.6] as const,
+  hi: [0.35, 0.7, 1.0] as const,
+};
+
+export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstance {
+  const heading = Math.random() * Math.PI * 2;
+  const dir: [number, number] = [Math.cos(heading), Math.sin(heading)];
+  const seed: [number, number] = [Math.random() * 100, Math.random() * 100];
+  const composed = composeBenthos(spec.benthos, CELL);
+  const swell = placeReefSwell(dir);
+
+  const frag = PRELUDE + '\n#define USE_SURF\n#define USE_BENTHOS\n' + SURF_GLSL + WATER;
+  const floorProg = cachedProgram(ctx.slots.floor.gl, frag, WATER_SHADER_UNIFORMS);
+  const surfProg = cachedProgram(ctx.slots.surface.gl, frag, WATER_SHADER_UNIFORMS);
+
+  const floorGl = ctx.slots.floor.gl;
+  const surfGl = ctx.slots.surface.gl;
+  const benthosTex: Target = createTarget(floorGl);
+  const bumpTex: Target = createTarget(floorGl);
+  const floorSurfTex = floorGl.createTexture()!;
+  const surfSurfTex = surfGl.createTexture()!;
+
+  let area: [number, number] = [0, 0];
+  let heights: { data: Uint8ClampedArray; w: number; h: number } | null = null;
+  let grid: SurfGrid | null = null;
+  let gridKey = '';
+  let benthosHabitats: Habitat[] = [];
+  let habitats: Habitat[] = [];
+
+  const flecks = createSpray(swell, () => grid, 0, false);
+
+  const world = createWaterWorld({
+    optics: spec.optics,
+    getSize: ctx.getSize,
+    getDay: ctx.getDay,
+    getDisturbances: ctx.getDisturbances,
+    emitDisturbance: ctx.emitDisturbance,
+    getHabitats: () => habitats,
+    depth: (x, y) => {
+      if (!grid) return 6;
+      const k = worldH() / stage.h;
+      return surfAt(grid, swell, x * k, y * k, 0).d;
+    },
+    relief: (x, y) => {
+      if (!heights) return 0;
+      const ix = Math.round(x);
+      const iy = Math.round(heights.h - stage.h + y);
+      if (ix < 0 || ix >= heights.w || iy < 0 || iy >= heights.h) return 0;
+      return heights.data[(iy * heights.w + ix) * 4] / 255;
+    },
+    velocity: (x, y, z, t) => {
+      if (!grid) return { vx: 0, vy: 0, curl: 0 };
+      const k = worldH() / stage.h;
+      const a = surfAt(grid, swell, x * k, y * k, t);
+      const amp = 14 * a.H * (0.28 + 0.72 * Math.cos(a.th)) * (1 - 0.55 * z);
+      return { vx: a.dirX * amp, vy: a.dirY * amp, curl: 0 };
+    },
+    surface: (x, y, t) => {
+      if (!grid) return { elevation: 0, foam: 0, phase: 0, dir: { x: dir[0], y: -dir[1] } };
+      const k = worldH() / stage.h;
+      const a = surfAt(grid, swell, x * k, y * k, t);
+      return { elevation: 0, foam: a.foam, phase: a.th, dir: { x: a.dirX, y: a.dirY } };
+    },
+  });
+
+  const floraInstances: FloraInstance[] = spec.flora.map((f) =>
+    f.create({ world, width: stage.w, height: stage.h, cell: CELL }),
+  );
+
+  const resize = (slots: RenderSlots) => {
+    flecks.resize();
+    benthosHabitats = composed.getHabitats(stage.h);
+    habitats = benthosHabitats;
+
+    const need: [number, number] = [
+      Math.ceil(Math.max(stage.sw, stage.w) / QUARTER) * QUARTER,
+      Math.ceil(Math.max(stage.sh, stage.h) / QUARTER) * QUARTER,
+    ];
+    if (need[0] > area[0] || need[1] > area[1]) {
+      area = need;
+      floorGl.activeTexture(floorGl.TEXTURE2);
+      sizeTarget(floorGl, benthosTex, area[0], area[1]);
+      floorGl.pixelStorei(floorGl.UNPACK_FLIP_Y_WEBGL, true);
+      floorGl.texImage2D(floorGl.TEXTURE_2D, 0, floorGl.RGBA, floorGl.RGBA, floorGl.UNSIGNED_BYTE, composed.renderAlbedo(area[0], area[1]));
+      floorGl.pixelStorei(floorGl.UNPACK_FLIP_Y_WEBGL, false);
+
+      const hCanvas = composed.renderHeight(area[0], area[1]);
+      heights = { data: hCanvas.getContext('2d')!.getImageData(0, 0, area[0], area[1]).data, w: area[0], h: area[1] };
+
+      floorGl.activeTexture(floorGl.TEXTURE6);
+      sizeTarget(floorGl, bumpTex, area[0], area[1]);
+      floorGl.pixelStorei(floorGl.UNPACK_FLIP_Y_WEBGL, true);
+      floorGl.texImage2D(floorGl.TEXTURE_2D, 0, floorGl.RGBA, floorGl.RGBA, floorGl.UNSIGNED_BYTE, hCanvas);
+      floorGl.pixelStorei(floorGl.UNPACK_FLIP_Y_WEBGL, false);
+      floorGl.activeTexture(floorGl.TEXTURE0);
+    }
+
+    const key = `${stage.w}x${stage.h}`;
+    if (heights && (gridKey !== key || !grid)) {
+      gridKey = key;
+      grid = buildSurf(swell, stage.w, stage.h, benthosBed(heights.data, heights.w, heights.h));
+      const packed = packSurf(grid);
+      uploadSurfTexture(slots.floor.gl, floorSurfTex, 7, grid, slots.floor.half, slots.floor.halfLinear, packed);
+      uploadSurfTexture(slots.surface.gl, surfSurfTex, 7, grid, slots.surface.half, slots.surface.halfLinear, packed);
+    }
+
+    // Resize flora after benthos habitats are ready (so kelp anchors on outcrops) and merge flora habitats.
+    const floraHabitats: Habitat[] = [];
+    for (const fl of floraInstances) {
+      fl.resize?.(stage.w, stage.h, world);
+      const hs = fl.getHabitats?.();
+      if (hs) floraHabitats.push(...hs);
+    }
+    habitats = [...benthosHabitats, ...floraHabitats];
+  };
+
+  const drawLayer = (
+    glCtx: RenderSlots['floor'],
+    prog: typeof floorProg,
+    surfTex: WebGLTexture,
+    layer: 0 | 1,
+    scale: number,
+    t: number,
+    weight: number,
+    day: number,
+  ) => {
+    if (!prog || !grid) return;
+    const { gl, canvas } = glCtx;
+    gl.useProgram(prog.prog);
+    const u = prog.u;
+    gl.uniform1f(u.u_time, t);
+    gl.uniform1f(u.u_day, day);
+    gl.uniform1f(u.u_weight, weight);
+    gl.uniform1f(u.u_layer, layer);
+    gl.uniform1f(u.u_cell, CELL * scale);
+    gl.uniform2f(u.u_res, canvas.width, canvas.height);
+    gl.uniform2f(u.u_dir, dir[0], dir[1]);
+    gl.uniform2f(u.u_seed, seed[0], seed[1]);
+    gl.uniform1f(u.u_tallest, BENTHOS_MAX_LIFT);
+    setOpticsUniforms(gl, u, spec.optics, spec.rampTransitions);
+
+    if (layer === 0) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, benthosTex.tex);
+      gl.uniform1i(u.u_benthos, 2);
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, bumpTex.tex);
+      gl.uniform1i(u.u_benthosBump, 6);
+      gl.uniform2f(u.u_bedView, area[0] / CELL, area[1] / CELL);
+    }
+    gl.activeTexture(gl.TEXTURE7);
+    gl.bindTexture(gl.TEXTURE_2D, surfTex);
+    setSurfUniforms(gl, u, grid, swell, 7);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+
+  return {
+    id: spec.id,
+    world,
+    resize,
+    draw(slots: RenderSlots, t: number, dt: number, weight: number, day: number) {
+      if (weight < 0.003) return;
+      drawLayer(slots.floor, floorProg, floorSurfTex, 0, slots.floorScale, t, weight, day);
+      drawLayer(slots.surface, surfProg, surfSurfTex, 1, slots.surfaceScale, t, weight, day);
+      for (const fl of floraInstances) {
+        fl.step(dt, t, world);
+        fl.draw(slots, t, weight, day, world);
+      }
+      if (flecks.draw(slots.particles, slots.sky, slots.goo?.ctx ?? null, t, weight, day)) {
+        slots.markUsed('particles');
+        slots.markUsed('sky');
+        if (slots.goo) slots.markUsed('goo');
+      }
+    },
+    glintPass(weight: number) {
+      return { weight, optics: spec.optics };
+    },
+    dispose() {
+      deleteTarget(floorGl, benthosTex);
+      deleteTarget(floorGl, bumpTex);
+      floorGl.deleteTexture(floorSurfTex);
+      surfGl.deleteTexture(surfSurfTex);
+    },
+  };
+}
+
+export const reefBiome = defineBiome({
+  id: 'reef',
+  optics: REEF_OPTICS,
+  depthMode: 'directional',
+  rampTransitions: REEF_RAMP_TRANSITIONS,
+  benthos: [benthos.shelfCoral()],
+  fauna: [
+    {
+      species: species.damsel,
+      mode: 'resident',
+      habitat: 'shelter',
+      minHabitatRadius: 70,
+      count: [10, 16],
+      clusterPalette: [
+        [60, 150, 255],
+        [70, 215, 205],
+        [255, 210, 60],
+      ],
+    },
+    { species: species.reefFish, mode: 'school', density: { divisor: 14000, min: 25, max: 80 } },
+    { species: species.reefShark, mode: 'solitary', count: 2 },
+  ],
+  create: createSurfBenthosBiome,
+});

@@ -175,7 +175,7 @@ export function depth(stones: Stones, pools: Stones, x: number, y: number): numb
 
 // How hard the water is spinning at (x, y) at time t (its vorticity, anticlockwise > 0), per
 // second: high in the eddies and the shear beside and behind each boulder, ~0 in the open current.
-function curl(stones: Stones, pools: Stones, dir: [number, number], x: number, y: number, t: number): number {
+export function curl(stones: Stones, pools: Stones, dir: [number, number], x: number, y: number, t: number): number {
   const h = 0.05;
   const dvdx = flow(stones, pools, dir, x + h, y, t)[1] - flow(stones, pools, dir, x - h, y, t)[1];
   const dudy = flow(stones, pools, dir, x, y + h, t)[0] - flow(stones, pools, dir, x, y - h, t)[0];
@@ -194,9 +194,7 @@ function curl(stones: Stones, pools: Stones, dir: [number, number], x: number, y
 // afloat does) plus a slow turn of their own. Each drifts in over the upstream edge and goes off
 // the downstream one, and a new one comes in. They go on their own canvas (`below`), under the
 // foam but over the fish.
-export function bubbles(canvas: HTMLCanvasElement, below: HTMLCanvasElement, stones: Stones, pools: Stones, dir: [number, number], cell: number) {
-  const ctx = canvas.getContext('2d')!;
-  const lctx = below.getContext('2d')!;
+export function createBubbles(stones: Stones, pools: Stones, dir: [number, number], cell: number) {
   const area = stage.w * stage.h;
   const top = Math.min(1200, Math.round(area / 3000)); // the first `top` are on the surface
   const n = top + Math.min(800, Math.round(area / 5000));
@@ -249,28 +247,12 @@ export function bubbles(canvas: HTMLCanvasElement, below: HTMLCanvasElement, sto
     l.path = mapleLeaf();
   };
   for (const l of leaves) place(l, true);
-  let dpr = 1;
-  let shown = true; // anything drawn: once the scene's gone, they're cleared once, then left alone
 
   return {
-    resize() {
-      shown = true;
-      dpr = stage.dpr(2);
-      for (const c of [ctx, lctx]) {
-        c.canvas.width = stage.w * dpr;
-        c.canvas.height = stage.h * dpr;
-        c.setTransform(dpr, 0, 0, dpr, 0, 0);
-      }
-    },
-    // t: seconds, as the shader's u_time; dt: seconds since the last draw (0 to just redraw).
-    draw(t: number, dt: number, weight: number, day: number) {
-      if (shown) {
-        ctx.clearRect(0, 0, stage.w, stage.h);
-        lctx.clearRect(0, 0, stage.w, stage.h);
-      }
-      shown = weight >= 0.003;
-      ctx.canvas.style.visibility = lctx.canvas.style.visibility = shown ? '' : 'hidden'; // hidden, an idle canvas costs nothing
-      if (!shown) return;
+    draw(ctx: CanvasRenderingContext2D, lctx: CanvasRenderingContext2D, dpr: number, t: number, dt: number, weight: number, day: number) {
+      if (weight < 0.003) return;
+      ctx.save();
+      lctx.save();
       const w = stage.w / cell;
       const h = stage.h / cell;
       const shadows = new Path2D();
@@ -345,6 +327,39 @@ export function bubbles(canvas: HTMLCanvasElement, below: HTMLCanvasElement, sto
         lctx.fillStyle = `hsl(${l.hue} ${l.sat * (0.55 + 0.45 * day)}% ${l.light * (0.45 + 0.55 * day)}%)`;
         lctx.fill(l.shown);
       }
+      ctx.restore();
+      lctx.restore();
+    },
+  };
+}
+
+export function bubbles(canvas: HTMLCanvasElement, below: HTMLCanvasElement, stones: Stones, pools: Stones, dir: [number, number], cell: number) {
+  const ctx = canvas.getContext('2d')!;
+  const lctx = below.getContext('2d')!;
+  const inner = createBubbles(stones, pools, dir, cell);
+  let dpr = 1;
+  let shown = true; // anything drawn: once the scene's gone, they're cleared once, then left alone
+
+  return {
+    resize() {
+      shown = true;
+      dpr = stage.dpr(2);
+      for (const c of [ctx, lctx]) {
+        c.canvas.width = stage.w * dpr;
+        c.canvas.height = stage.h * dpr;
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+    },
+    // t: seconds, as the shader's u_time; dt: seconds since the last draw (0 to just redraw).
+    draw(t: number, dt: number, weight: number, day: number) {
+      if (shown) {
+        ctx.clearRect(0, 0, stage.w, stage.h);
+        lctx.clearRect(0, 0, stage.w, stage.h);
+      }
+      shown = weight >= 0.003;
+      ctx.canvas.style.visibility = lctx.canvas.style.visibility = shown ? '' : 'hidden'; // hidden, an idle canvas costs nothing
+      if (!shown) return;
+      inner.draw(ctx, lctx, dpr, t, dt, weight, day);
     },
   };
 }

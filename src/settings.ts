@@ -1,9 +1,13 @@
 // The settings: kept in Chrome's synced storage, so they follow you between computers, or in the
 // browser's local storage when the page runs on its own (npm run dev).
-import { NAMES, type Scene, type Time } from './water/scene';
+import type { Time } from './engine/world';
+
+// Stored scene keys (extension settings historically store 'ocean' for the reef scene).
+export const STORED_SCENES = ['ocean', 'stream', 'pond', 'beach'] as const;
+export type StoredScene = (typeof STORED_SCENES)[number];
 
 export type Settings = {
-  scene: Scene | 'random'; // random: a new one for each tab
+  scene: StoredScene | 'random'; // random: a new one for each tab
   time: Time | 'auto'; // auto: by the clock, between dayFrom and nightFrom
   dayFrom: string; // 'HH:MM'
   nightFrom: string;
@@ -16,7 +20,7 @@ export const DEFAULTS: Settings = { scene: 'random', time: 'auto', dayFrom: '07:
 // What each may be, so whatever an older version (or a hand) left in storage can't break the page.
 const hhmm = (v: unknown) => typeof v === 'string' && /^\d\d:\d\d$/.test(v);
 const VALID: { [K in keyof Settings]: (v: unknown) => boolean } = {
-  scene: (v) => v === 'random' || NAMES.includes(v as Scene),
+  scene: (v) => v === 'random' || STORED_SCENES.includes(v as StoredScene),
   time: (v) => v === 'auto' || v === 'day' || v === 'night',
   dayFrom: hhmm,
   nightFrom: hhmm,

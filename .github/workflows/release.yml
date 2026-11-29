@@ -1,17 +1,25 @@
-# The package (koipond-sim) to npm, when a GitHub release is published for a tag vX.Y.Z matching
-# package.json's version (or by hand, from the Actions tab, for package.json's version as it is).
-# npm trusts this workflow (a trusted publisher: alexngai/koipond, release.yml), so there's no token:
-# it signs in with GitHub's OIDC, and the package gets provenance. See the README: Releasing.
+# Publishes `koipond-sim` to npm automatically when a new package.json version lands on main
+# (or when a GitHub release is published / triggered manually from the Actions tab).
+# npm trusts this workflow (trusted publisher: alexngai/koipond, release.yml), so no token is
+# needed: it authenticates via GitHub OIDC and attaches provenance.
 name: Release to npm
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
   release:
     types: [published]
   workflow_dispatch:
 
 permissions:
-  contents: read
-  id-token: write # npm's trusted publishing
+  contents: write # auto-create matching GitHub release on push to main
+  id-token: write # npm trusted publishing
+
+concurrency:
+  group: release-npm
+  cancel-in-progress: false
 
 jobs:
   publish:
@@ -22,21 +30,49 @@ jobs:
         with:
           node-version: 24
           registry-url: https://registry.npmjs.org
-      - name: An npm that can publish as a trusted publisher (11.5.1 on)
-        run: npm install -g npm@^11.5.1
-      - run: npm ci # builds the package too (prepare: build:lib)
-      - run: npm test
-      - run: npm run build # type-checks it all, and builds the extension
-      - name: The release's tag is package.json's version
-        if: github.event_name == 'release'
+      - name: Check package version
+        id: version
         run: |
-          version="v$(node -p "require('./package.json').version")"
-          if [ "$version" != "$GITHUB_REF_NAME" ]; then
-            echo "::error::The release is tagged $GITHUB_REF_NAME, but package.json's version is $version"
+          name="$(node -p "require('./package.json').name")"
+          version="$(node -p "require('./package.json').version")"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" = "release" ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::The release is tagged $GITHUB_REF_NAME, but package.json's version is v$version"
             exit 1
           fi
+          published="$(npm view "${name}@${version}" version 2>/dev/null || true)"
+          if [ "$published" = "$version" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "${name}@${version} is already published on npm; skipping."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: An npm that can publish as a trusted publisher (11.5.1 on)
+        if: steps.version.outputs.skip != 'true'
+        run: npm install -g npm@^11.5.1
+      - if: steps.version.outputs.skip != 'true'
+        run: npm ci # builds the package too (prepare: build:lib)
+      - if: steps.version.outputs.skip != 'true'
+        run: npm test
+      - if: steps.version.outputs.skip != 'true'
+        run: npm run build # type-checks it all, and builds the extension
       - name: Publish (a pre-release, 1.2.0-beta.1 say, as next, not latest)
+        if: steps.version.outputs.skip != 'true'
         run: |
-          version="$(node -p "require('./package.json').version")"
+          version="${{ steps.version.outputs.version }}"
           case "$version" in *-*) tag=next ;; *) tag=latest ;; esac
           npm publish --tag "$tag"
+      - name: Create matching GitHub release
+        if: steps.version.outputs.skip != 'true' && github.event_name != 'release'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ steps.version.outputs.version }}"
+          tag="v${version}"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            case "$version" in
+              *-*) gh release create "$tag" --target "${GITHUB_SHA}" --prerelease --generate-notes ;;
+              *)   gh release create "$tag" --target "${GITHUB_SHA}" --generate-notes ;;
+            esac
+          fi

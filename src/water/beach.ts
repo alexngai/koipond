@@ -45,10 +45,7 @@ const fract = (x: number) => x - Math.floor(x);
 // `source`: the beach's layout, to build its grid from, or a function handing over a grid built
 // elsewhere (the reef's: scene.ts), as it is when the particles are drawn. `tilt`: how far a
 // height lifts things up the screen (the beach's 3/4 view; 0 seen straight down, as the reef is).
-export function spray(canvas: HTMLCanvasElement, goo: HTMLCanvasElement, fused: HTMLCanvasElement, surf: Swell, source: Surf | (() => SurfGrid | null), tilt = TILT, debug = false) {
-  const ctx = canvas.getContext('2d')!;
-  const gtx = goo.getContext('2d')!;
-  const foam = blobs(fused);
+export function createSpray(surf: Swell, source: Surf | (() => SurfGrid | null), tilt = TILT, debug = false) {
   let w = 0;
   let h = 0;
   let u = 1; // the beach's scale (surf.ts: beachUnit())
@@ -60,34 +57,10 @@ export function spray(canvas: HTMLCanvasElement, goo: HTMLCanvasElement, fused: 
   // Where the rocks standing out of the water hide what's behind them (beach.glsl's ROCK_PASS, read
   // back by scene.ts): alpha, a row of `w` px at a time from the bottom of the window.
   let rocks: { w: number; data: Uint8Array } | null = null;
-  let shown = true; // anything drawn: once the scene's gone, they're cleared once, then left alone and hidden (costing nothing)
   const hidden = (x: number, y: number) => {
     if (!rocks || x < 0 || x >= rocks.w || y < 0 || y >= h) return false;
     return rocks.data[(Math.floor(h - y) * rocks.w + Math.floor(x)) * 4 + 3] > 127;
   };
-  const resize = () => {
-    const dpr = stage.dpr(1.5);
-    if (grid && w === stage.w && h === stage.h) return;
-    w = stage.w;
-    h = stage.h;
-    u = beachUnit();
-    for (const [c, x] of [
-      [canvas, ctx],
-      [goo, gtx],
-    ] as const) {
-      c.width = w * dpr;
-      c.height = h * dpr;
-      x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
-    foam?.resize(w, h, dpr);
-    shown = true;
-    if (typeof source === 'function') return; // the grid comes with the next draw
-    const start = performance.now();
-    grid = buildSurf(surf, w, h, (f, u, v) => seabed(source, f, u, v));
-    built = performance.now() - start;
-    place(grid);
-  };
-  // Their spots over the screen, for the grid g.
   const place = (g: SurfGrid) => {
     const { umin, umax, vmin, vmax } = g.frame;
     const gap = (GAP * u * worldH()) / h; // m
@@ -104,6 +77,17 @@ export function spray(canvas: HTMLCanvasElement, goo: HTMLCanvasElement, fused: 
           seed: Math.random() * 100,
         });
   };
+  const resize = () => {
+    if (grid && w === stage.w && h === stage.h) return;
+    w = stage.w;
+    h = stage.h;
+    u = beachUnit();
+    if (typeof source === 'function') return; // the grid comes with the next draw
+    const start = performance.now();
+    grid = buildSurf(surf, w, h, (f, uu, vv) => seabed(source, f, uu, vv));
+    built = performance.now() - start;
+    place(grid);
+  };
   resize();
   return {
     resize,
@@ -113,21 +97,28 @@ export function spray(canvas: HTMLCanvasElement, goo: HTMLCanvasElement, fused: 
     set rocks(r: { w: number; data: Uint8Array } | null) {
       rocks = r;
     },
-    draw(t: number, weight: number, day: number) {
-      if (shown) {
-        ctx.clearRect(0, 0, w, h);
-        gtx.clearRect(0, 0, w, h);
-        foam?.clear();
-      }
-      shown = weight >= 0.003;
-      canvas.style.visibility = goo.style.visibility = fused.style.visibility = shown ? '' : 'hidden';
-      if (!shown) return;
+    draw(
+      ctx: CanvasRenderingContext2D,
+      gtx: CanvasRenderingContext2D,
+      gooCtx: CanvasRenderingContext2D | null,
+      t: number,
+      weight: number,
+      day: number,
+    ) {
+      if (weight < 0.003) return false;
       if (typeof source === 'function' && source() !== grid) {
         grid = source();
         if (grid) place(grid);
       }
-      if (!grid) return;
-      if (debug && typeof source !== 'function') return drawSurfDebug(ctx, grid, source, t, h, built);
+      if (!grid) return false;
+      ctx.save();
+      gtx.save();
+      if (debug && typeof source !== 'function') {
+        drawSurfDebug(ctx, grid, source, t, h, built);
+        ctx.restore();
+        gtx.restore();
+        return false;
+      }
       const px = h / worldH(); // px per m
       const { cx, cy, n, t: along, vmin, vmax } = grid.frame;
       const span = vmax - vmin + 12;
@@ -214,7 +205,7 @@ export function spray(canvas: HTMLCanvasElement, goo: HTMLCanvasElement, fused: 
       ctx.fill(shadow);
       // The surface's, and the bubbles, on `goo` and to be fused.
       const onGoo = (style: string, path: Path2D) => {
-        for (const x of foam ? [gtx, foam.ctx] : [gtx]) {
+        for (const x of gooCtx ? [gtx, gooCtx] : [gtx]) {
           x.fillStyle = style;
           x.fill(path);
         }
@@ -231,11 +222,57 @@ export function spray(canvas: HTMLCanvasElement, goo: HTMLCanvasElement, fused: 
       }
       const white = rgb(LAYERS[0].tints[0]);
       onGoo(`rgba(${white}, ${0.7 * weight})`, bubbles);
-      foam?.draw();
       [0.95, 0.55].forEach((alpha, k) => {
         ctx.fillStyle = `rgba(${white}, ${alpha * weight})`;
         ctx.fill(drops[k]);
       });
+      ctx.restore();
+      gtx.restore();
+      return true;
+    },
+  };
+}
+
+export function spray(canvas: HTMLCanvasElement, goo: HTMLCanvasElement, fused: HTMLCanvasElement, surf: Swell, source: Surf | (() => SurfGrid | null), tilt = TILT, debug = false) {
+  const ctx = canvas.getContext('2d')!;
+  const gtx = goo.getContext('2d')!;
+  const foam = blobs(fused);
+  const inner = createSpray(surf, source, tilt, debug);
+  let shown = true; // anything drawn: once the scene's gone, they're cleared once, then left alone and hidden (costing nothing)
+  const resize = () => {
+    const dpr = stage.dpr(1.5);
+    const [w, h] = [stage.w, stage.h];
+    for (const [c, x] of [
+      [canvas, ctx],
+      [goo, gtx],
+    ] as const) {
+      c.width = w * dpr;
+      c.height = h * dpr;
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    foam?.resize(w, h, dpr);
+    shown = true;
+    inner.resize();
+  };
+  resize();
+  return {
+    resize,
+    get grid() {
+      return inner.grid;
+    },
+    set rocks(r: { w: number; data: Uint8Array } | null) {
+      inner.rocks = r;
+    },
+    draw(t: number, weight: number, day: number) {
+      if (shown) {
+        ctx.clearRect(0, 0, stage.w, stage.h);
+        gtx.clearRect(0, 0, stage.w, stage.h);
+        foam?.clear();
+      }
+      shown = weight >= 0.003;
+      canvas.style.visibility = goo.style.visibility = fused.style.visibility = shown ? '' : 'hidden';
+      if (!shown) return;
+      if (inner.draw(ctx, gtx, foam?.ctx ?? null, t, weight, day)) foam?.draw();
     },
   };
 }

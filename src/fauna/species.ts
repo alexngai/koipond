@@ -1,0 +1,452 @@
+// Built-in species catalog composed from rigs, patterns, and steering behaviors.
+import { behaviors } from './behaviors.ts';
+import { patterns } from './patterns.ts';
+import { rigs } from './rigs/index.ts';
+import { defineSpecies } from './types.ts';
+
+const FISH_PROFILE = [0.2, 0.5, 0.8, 0.9, 0.7, 0.5, 0.3, 0.1];
+const SALMON_PROFILE = [0.16, 0.34, 0.52, 0.68, 0.82, 0.94, 1, 0.97, 0.88, 0.72, 0.56, 0.42, 0.3];
+const KOI_PROFILE = [0.3, 0.62, 0.8, 0.92, 0.98, 1, 0.97, 0.9, 0.78, 0.64, 0.5, 0.36, 0.26];
+const SHARK_PROFILE = [0.3, 0.5, 0.7, 0.9, 0.93, 0.96, 1, 0.85, 0.8, 0.75, 0.64, 0.53, 0.5, 0.4, 0.22, 0.15, 0.18, 0.13, 0.1, 0.08];
+const WHALE_SHARK_PROFILE = [0.68, 0.86, 0.96, 1.0, 1.0, 0.96, 0.9, 0.82, 0.72, 0.62, 0.52, 0.42, 0.34, 0.26, 0.2, 0.15];
+const LEOPARD_SHARK_PROFILE = [0.24, 0.44, 0.66, 0.84, 0.94, 0.98, 0.92, 0.82, 0.72, 0.62, 0.52, 0.42, 0.34, 0.26, 0.2, 0.14, 0.1];
+const HUMPBACK_PROFILE = [0.46, 0.74, 0.92, 1.0, 0.98, 0.92, 0.82, 0.7, 0.56, 0.44, 0.34, 0.25, 0.19, 0.15];
+const ORCA_PROFILE = [0.34, 0.62, 0.86, 0.98, 1.0, 0.94, 0.84, 0.72, 0.58, 0.45, 0.34, 0.25, 0.18];
+
+export const reefFish = defineSpecies({
+  id: 'reef-fish',
+  tags: ['prey', 'schooling', 'fish'],
+  size: [3.5, 5.0],
+  speed: [1.6, 1.6],
+  depthRange: [0.2, 0.35],
+  agility: 0.5,
+  eyesight: 100,
+  momentum: 0.25,
+  angMomentum: 0.1,
+  maxAccel: 1,
+  cruise: 0.45,
+  glow: 2,
+  rig: rigs.spine({ profile: FISH_PROFILE, sizeMult: 1, gait: 'headLead' }),
+  pattern: patterns.solid({ r: [0, 100], g: [50, 220], b: [50, 220] }),
+  behaviors: [
+    behaviors.flock({ personalSpace: 15, flockDistance: 1000, matchVelFactor: 4, separationScale: 0.2 }),
+    behaviors.flee({ threatTags: ['predator'], threatScale: 1, pointerScale: 20 }),
+    behaviors.keepDepth(),
+    behaviors.holdCurrent(),
+  ],
+});
+
+export const reefShark = defineSpecies({
+  id: 'reef-shark',
+  tags: ['predator', 'shark'],
+  size: [7, 9],
+  speed: [1.6, 1.6],
+  tunedSpeed: 2,
+  depthRange: [0.22, 0.4],
+  turnRadius: 1,
+  agility: 0.12,
+  eyesight: 200,
+  momentum: 0.25,
+  angMomentum: 0.047,
+  maxAccel: 1,
+  cruise: 0.45,
+  glow: 2,
+  computePeriod: (size, _grown, pace) => (50 * size * 0.85 * pace) / 1.5,
+  computeAmplitude: (size) => 2 * size,
+  rig: rigs.spine({
+    profile: SHARK_PROFILE,
+    sizeMult: 1.5,
+    gait: 'wave',
+    neck: 3,
+    headSwing: 1,
+    fins: [
+      { at: 4, width: 4, length: 0.75, paired: true },
+      { at: 9, width: 1.5, length: 0.3, paired: true },
+      { at: 16, width: 0.5, length: 0.5, paired: false, side: -1 },
+      { at: 7, width: 1, length: 0.4, paired: false, side: 1, above: true },
+    ],
+  }),
+  pattern: patterns.solid({ r: [130, 170], g: [160, 200], b: [200, 225], finOffset: -10 }),
+  behaviors: [
+    behaviors.flock({ personalSpace: 70, flockDistance: 2000, matchVelFactor: 2000, separationScale: 1 }),
+    behaviors.predatorChase({ preyTags: ['prey'], scale: 1 }),
+    behaviors.flee({ pointerScale: 20 }),
+    behaviors.keepDepth(),
+    behaviors.holdCurrent(),
+  ],
+});
+
+export const salmon = defineSpecies({
+  id: 'salmon',
+  tags: ['salmon', 'schooling'],
+  size: [6.5, 8.45],
+  speed: [2.2, 2.2],
+  depthRange: [0.25, 0.4],
+  turnRadius: 1,
+  agility: 0.2,
+  eyesight: 160,
+  momentum: 0.25,
+  angMomentum: 0.06,
+  maxAccel: 1,
+  cruise: 0.45,
+  glow: 2,
+  computePeriod: (_size, grown, pace) => (50 * 6.5 * 0.7 * pace * (1 + 0.3 * grown) ** 1.5) / 1.2 / 1.5,
+  computeAmplitude: (size) => 1.2 * size,
+  rig: rigs.spine({
+    profile: SALMON_PROFILE,
+    sizeMult: 1.3,
+    gait: 'wave',
+    neck: 4,
+    headEnd: 5,
+    fins: [
+      { at: 3, width: 1.7, length: 0.4, paired: true },
+      { at: 7, width: 1.4, length: 0.5, paired: true },
+    ],
+    tail: { length: 2.55, width: 0.35, shape: 'forked' },
+    dorsal: { from: 6, widths: [0, 0.16, 0.1, 0] },
+  }),
+  pattern: patterns.twoToneHead({ body: [192, 45, 40], head: [72, 112, 62], fin: [122, 35, 32] }),
+  behaviors: [
+    behaviors.flock({ personalSpace: 45, flockDistance: 2500, matchVelFactor: 10, separationScale: 0.6 }),
+    behaviors.flee({ pointerScale: 20 }),
+    behaviors.streamSwim(),
+  ],
+});
+
+export const koi = defineSpecies({
+  id: 'koi',
+  tags: ['koi'],
+  size: [3.5, 10.5],
+  speed: [1.2, 1.2],
+  depthRange: [0.18, 0.38],
+  turnRadius: 0,
+  agility: 0.15,
+  eyesight: 200,
+  momentum: 0.6,
+  angMomentum: 0.035,
+  maxAccel: 1,
+  cruise: 0.45,
+  glow: 2,
+  computePeriod: (_size, grown, pace) => 50 * 7 * 0.6 * pace * (0.5 + grown) ** 1.5,
+  computeAmplitude: (size) => 0.9 * size,
+  rig: rigs.spine({
+    profile: KOI_PROFILE,
+    sizeMult: 1.3,
+    gait: 'wave',
+    neck: 3,
+    fins: [
+      { at: 3, width: 2.4, length: 0.55, paired: true },
+      { at: 8, width: 1.2, length: 0.45, paired: true },
+    ],
+    tail: { length: 2.3, width: 0.42, shape: 'forked' },
+    dorsal: { from: 6, widths: [0, 0.16, 0.1, 0] },
+  }),
+  pattern: patterns.koiVarieties(),
+  behaviors: [
+    behaviors.flock({ personalSpace: 60, flockDistance: 30000, matchVelFactor: 200, separationScale: 0.5 }),
+    behaviors.flee({ pointerScale: 20 }),
+    behaviors.koiCruise({ edgeMargin: 100 }),
+  ],
+});
+
+export const damsel = defineSpecies({
+  id: 'damsel',
+  tags: ['resident', 'damsel'],
+  size: [2.6, 3.4],
+  speed: [1.1, 1.1],
+  depthRange: [0.3, 0.45],
+  agility: 0.5,
+  eyesight: 45,
+  momentum: 0.25,
+  angMomentum: 0.1,
+  maxAccel: 1,
+  cruise: 0.25,
+  glow: 0,
+  rig: rigs.spine({ profile: FISH_PROFILE, sizeMult: 1, gait: 'headLead' }),
+  pattern: patterns.solid({ r: [60, 80], g: [150, 215], b: [205, 255] }),
+  behaviors: [
+    behaviors.flock({ personalSpace: 7, flockDistance: 2500, matchVelFactor: 10, separationScale: 0.4 }),
+    behaviors.homeToHabitat({ threatTags: ['predator'], threatReach: 120, pointerReach: 110 }),
+  ],
+});
+
+// --- New Composable Showcase Species (Phase 2) ---
+
+export const mantaRay = defineSpecies({
+  id: 'manta-ray',
+  tags: ['ray', 'giant'],
+  size: [14, 19],
+  speed: [1.05, 1.25],
+  depthRange: [0.22, 0.65],
+  turnRadius: 1.6,
+  agility: 0.08,
+  eyesight: 220,
+  momentum: 0.5,
+  angMomentum: 0.028,
+  maxAccel: 0.6,
+  cruise: 0.65,
+  glow: 2,
+  computePeriod: (size, _grown, pace) => 28 * size * pace,
+  rig: rigs.winged({
+    wingspan: 4.5,
+    chord: 3.4,
+    tailSegments: 9,
+    tailStep: 0.62,
+    cephalicLobes: true,
+    flapDepth: 0.17,
+    chordWave: 2.35,
+  }),
+  pattern: patterns.mantaChevrons({
+    base: [38, 52, 68],
+    fin: [32, 44, 58],
+    chevron: [210, 224, 232],
+  }),
+  behaviors: [
+    behaviors.flock({ personalSpace: 130, flockDistance: 8000, matchVelFactor: 180, separationScale: 0.8 }),
+    behaviors.wander({ amplitude: 0.0045, freq: 3800, cruiseFactor: 0.88 }),
+    behaviors.diveCycle({ zMin: 0.2, zMax: 0.62, periodSec: 34 }),
+    behaviors.flee({ pointerScale: 4 }),
+    behaviors.keepDepth(),
+  ],
+});
+
+export const eagleRay = defineSpecies({
+  id: 'eagle-ray',
+  tags: ['ray'],
+  size: [10, 13],
+  speed: [1.25, 1.45],
+  depthRange: [0.26, 0.6],
+  turnRadius: 1.3,
+  agility: 0.1,
+  eyesight: 190,
+  momentum: 0.45,
+  angMomentum: 0.036,
+  maxAccel: 0.8,
+  cruise: 0.6,
+  glow: 1.5,
+  computePeriod: (size, _grown, pace) => 24 * size * pace,
+  rig: rigs.winged({
+    wingspan: 3.8,
+    chord: 3.1,
+    tailSegments: 10,
+    tailStep: 0.68,
+    cephalicLobes: false,
+    flapDepth: 0.19,
+    chordWave: 2.5,
+  }),
+  pattern: patterns.spots({
+    base: [48, 66, 86],
+    fin: [40, 56, 74],
+    spotColor: [215, 232, 238],
+    rows: 7,
+    cols: 6,
+    spotRadius: 0.11,
+  }),
+  behaviors: [
+    behaviors.flock({ personalSpace: 95, flockDistance: 4500, matchVelFactor: 80, separationScale: 0.7 }),
+    behaviors.wander({ amplitude: 0.005, freq: 3000, cruiseFactor: 0.9 }),
+    behaviors.flee({ pointerScale: 6 }),
+    behaviors.keepDepth(),
+  ],
+});
+
+export const humpbackWhale = defineSpecies({
+  id: 'humpback-whale',
+  tags: ['whale', 'cetacean', 'giant'],
+  size: [16, 21],
+  speed: [0.75, 0.95],
+  depthRange: [0.14, 0.78],
+  turnRadius: 2.6,
+  agility: 0.05,
+  eyesight: 320,
+  momentum: 0.7,
+  angMomentum: 0.016,
+  maxAccel: 0.4,
+  cruise: 0.75,
+  glow: 2,
+  computePeriod: (size, _grown, pace) => 42 * size * pace,
+  rig: rigs.fluke({
+    profile: HUMPBACK_PROFILE,
+    sizeMult: 1.55,
+    flipper: { at: 3, span: 5.2, chord: 1.4, sweep: 2.1, scalloped: true },
+    fluke: { span: 3.9, chord: 2.2 },
+    dorsal: { from: 8, widths: [0, 0.22, 0.18, 0] },
+  }),
+  pattern: patterns.cetacean({
+    base: [48, 68, 86],
+    fin: [188, 206, 216], // iconic pale humpback pectoral flippers
+    ridge: [94, 124, 146],
+  }),
+  behaviors: [
+    behaviors.visitorCruise({ curve: 0.0007 }),
+    behaviors.diveCycle({ zMin: 0.12, zMax: 0.78, periodSec: 38, surfaceRing: true }),
+    behaviors.keepDepth(),
+  ],
+});
+
+export const orca = defineSpecies({
+  id: 'orca',
+  tags: ['whale', 'cetacean', 'predator'],
+  size: [13, 16],
+  speed: [1.15, 1.35],
+  depthRange: [0.14, 0.65],
+  turnRadius: 2.0,
+  agility: 0.08,
+  eyesight: 280,
+  momentum: 0.55,
+  angMomentum: 0.025,
+  maxAccel: 0.65,
+  cruise: 0.75,
+  glow: 1.5,
+  computePeriod: (size, _grown, pace) => 30 * size * pace,
+  rig: rigs.fluke({
+    profile: ORCA_PROFILE,
+    sizeMult: 1.45,
+    flipper: { at: 3, span: 2.6, chord: 1.45, sweep: 1.1 },
+    fluke: { span: 3.2, chord: 1.9 },
+    dorsal: { from: 5, widths: [0, 0.24, 0.28, 0.12, 0] },
+  }),
+  pattern: patterns.cetacean({
+    base: [26, 32, 38],
+    fin: [22, 27, 33],
+    orcaPatches: true,
+  }),
+  behaviors: [
+    behaviors.flock({ personalSpace: 120, flockDistance: 4000, matchVelFactor: 45, separationScale: 0.7 }),
+    behaviors.visitorCruise({ curve: 0.001 }),
+    behaviors.diveCycle({ zMin: 0.12, zMax: 0.62, periodSec: 28, surfaceRing: true }),
+    behaviors.keepDepth(),
+  ],
+});
+
+export const whaleShark = defineSpecies({
+  id: 'whale-shark',
+  tags: ['shark', 'giant'],
+  size: [11, 14],
+  speed: [0.85, 1.05],
+  tunedSpeed: 1.2,
+  depthRange: [0.22, 0.68],
+  turnRadius: 2.2,
+  agility: 0.06,
+  eyesight: 260,
+  momentum: 0.55,
+  angMomentum: 0.022,
+  maxAccel: 0.5,
+  cruise: 0.7,
+  glow: 2,
+  computePeriod: (size, _grown, pace) => 34 * size * pace,
+  computeAmplitude: (size) => 1.35 * size,
+  rig: rigs.spine({
+    profile: WHALE_SHARK_PROFILE,
+    sizeMult: 1.65,
+    gait: 'wave',
+    neck: 4,
+    headSwing: 0.35,
+    fins: [
+      { at: 4, width: 3.8, length: 0.72, paired: true },
+      { at: 10, width: 1.4, length: 0.36, paired: true },
+      { at: 7, width: 1.0, length: 0.42, paired: false, side: 1, above: true },
+    ],
+    tail: { length: 2.6, width: 0.55, shape: 'lunate' },
+  }),
+  pattern: patterns.spots({
+    base: [66, 94, 114],
+    fin: [54, 78, 96],
+    spotColor: [216, 232, 238],
+    rows: 11,
+    cols: 5,
+    spotRadius: 0.16,
+    bars: true,
+  }),
+  behaviors: [
+    behaviors.wander({ amplitude: 0.003, freq: 4600, cruiseFactor: 0.9 }),
+    behaviors.diveCycle({ zMin: 0.2, zMax: 0.65, periodSec: 44 }),
+    behaviors.flee({ pointerScale: 2 }),
+    behaviors.keepDepth(),
+  ],
+});
+
+export const leopardShark = defineSpecies({
+  id: 'leopard-shark',
+  tags: ['shark', 'predator'],
+  size: [6.5, 8.2],
+  speed: [1.35, 1.55],
+  tunedSpeed: 1.6,
+  depthRange: [0.6, 0.82],
+  turnRadius: 1.1,
+  agility: 0.14,
+  eyesight: 180,
+  momentum: 0.35,
+  angMomentum: 0.045,
+  maxAccel: 0.85,
+  cruise: 0.55,
+  glow: 1,
+  computePeriod: (size, _grown, pace) => (48 * size * 0.8 * pace) / 1.4,
+  computeAmplitude: (size) => 1.65 * size,
+  rig: rigs.spine({
+    profile: LEOPARD_SHARK_PROFILE,
+    sizeMult: 1.35,
+    gait: 'wave',
+    neck: 3,
+    headSwing: 0.75,
+    fins: [
+      { at: 4, width: 3.1, length: 0.65, paired: true },
+      { at: 9, width: 1.3, length: 0.35, paired: true },
+      { at: 6, width: 0.85, length: 0.38, paired: false, side: 1, above: true },
+    ],
+    tail: { length: 2.3, width: 0.34, shape: 'forked' },
+  }),
+  pattern: patterns.saddles({
+    base: [164, 152, 124],
+    fin: [142, 132, 108],
+    marking: [62, 54, 42],
+    count: 7,
+  }),
+  behaviors: [
+    behaviors.flock({ personalSpace: 75, flockDistance: 4000, matchVelFactor: 600, separationScale: 0.9 }),
+    behaviors.wander({ amplitude: 0.005, freq: 3000, cruiseFactor: 0.85 }),
+    behaviors.flee({ pointerScale: 10 }),
+    behaviors.keepDepth(),
+  ],
+});
+
+export const garibaldi = defineSpecies({
+  id: 'garibaldi',
+  tags: ['resident', 'garibaldi'],
+  size: [3.6, 4.6],
+  speed: [1.15, 1.25],
+  depthRange: [0.32, 0.52],
+  agility: 0.42,
+  eyesight: 65,
+  momentum: 0.3,
+  angMomentum: 0.09,
+  maxAccel: 1,
+  cruise: 0.25,
+  glow: 1.5,
+  rig: rigs.spine({
+    profile: [0.35, 0.72, 0.96, 1.0, 0.9, 0.68, 0.42, 0.2],
+    sizeMult: 1.15,
+    gait: 'headLead',
+    tail: { length: 1.6, width: 0.45, shape: 'forked' },
+  }),
+  pattern: patterns.solid({ r: [240, 255], g: [108, 138], b: [18, 42], finOffset: -18 }),
+  behaviors: [
+    behaviors.flock({ personalSpace: 14, flockDistance: 2800, matchVelFactor: 16, separationScale: 0.5 }),
+    behaviors.homeToHabitat({ threatTags: ['predator', 'shark'], threatReach: 130, pointerReach: 110 }),
+  ],
+});
+
+export const species = {
+  reefFish,
+  reefShark,
+  salmon,
+  koi,
+  damsel,
+  mantaRay,
+  eagleRay,
+  humpbackWhale,
+  orca,
+  whaleShark,
+  leopardShark,
+  garibaldi,
+} as const;

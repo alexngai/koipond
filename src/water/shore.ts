@@ -23,9 +23,7 @@ type Gull = { x: number; y: number; vx: number; vy: number; turn: number; beat: 
 // screen's edge). Gulls come over in ones, twos or threes every 30-75 s, small and high, crossing
 // the screen in a long gentle curve, flapping and gliding by turns; their shadows fall well down and
 // to the right of them.
-export function shore(low: HTMLCanvasElement, sky: HTMLCanvasElement) {
-  const ltx = low.getContext('2d')!;
-  const stx = sky.getContext('2d')!;
+export function createShore() {
   let w = 0;
   let h = 0;
   let u = 1; // the beach's scale (surf.ts: beachUnit())
@@ -70,22 +68,11 @@ export function shore(low: HTMLCanvasElement, sky: HTMLCanvasElement) {
   };
 
   const resize = () => {
-    const dpr = stage.dpr(1.5);
     w = stage.w;
     h = stage.h;
     u = beachUnit();
-    for (const [c, x] of [
-      [low, ltx],
-      [sky, stx],
-    ] as const) {
-      c.width = w * dpr;
-      c.height = h * dpr;
-      x.setTransform(dpr, 0, 0, dpr, 0, 0);
-    }
     grid = null; // place them again on the new layout
-    shown = true;
   };
-  let shown = true; // anything drawn: once the scene's gone, they're cleared once, then left alone
   resize();
 
   // A crab, from above: four short legs a side (each two segments, stepping in turn as it walks),
@@ -180,20 +167,15 @@ export function shore(low: HTMLCanvasElement, sky: HTMLCanvasElement) {
 
   return {
     resize,
-    draw(t: number, dt: number, weight: number, day: number, g: SurfGrid) {
-      if (shown) {
-        ltx.clearRect(0, 0, w, h);
-        stx.clearRect(0, 0, w, h);
-      }
-      shown = weight >= 0.003;
-      low.style.visibility = shown && crabs.length ? '' : 'hidden';
-      sky.style.visibility = shown && gulls.length ? '' : 'hidden'; // hidden, empty canvases cost nothing
-      if (!shown) return;
+    draw(ltx: CanvasRenderingContext2D, stx: CanvasRenderingContext2D, _t: number, dt: number, weight: number, day: number, g: SurfGrid) {
+      if (weight < 0.003) return { crabs: false, gulls: false };
       if (grid !== g) {
         grid = g;
         place();
       }
       const rgb = (c: number[]) => `rgb(${c.map((v, k) => Math.round(v * (NIGHT[k] + (1 - NIGHT[k]) * day))).join(',')})`;
+      ltx.save();
+      stx.save();
       ltx.globalAlpha = stx.globalAlpha = weight;
 
       for (const c of crabs) {
@@ -275,7 +257,48 @@ export function shore(low: HTMLCanvasElement, sky: HTMLCanvasElement) {
         stx.restore();
       }
       for (const g of gulls) gull(stx, g, rgb);
-      ltx.globalAlpha = stx.globalAlpha = 1;
+      ltx.restore();
+      stx.restore();
+      return { crabs: crabs.length > 0, gulls: gulls.length > 0 };
+    },
+  };
+}
+
+export function shore(low: HTMLCanvasElement, sky: HTMLCanvasElement) {
+  const ltx = low.getContext('2d')!;
+  const stx = sky.getContext('2d')!;
+  const inner = createShore();
+  let shown = true; // anything drawn: once the scene's gone, they're cleared once, then left alone
+  const resize = () => {
+    const dpr = stage.dpr(1.5);
+    const [w, h] = [stage.w, stage.h];
+    for (const [c, x] of [
+      [low, ltx],
+      [sky, stx],
+    ] as const) {
+      c.width = w * dpr;
+      c.height = h * dpr;
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    inner.resize();
+    shown = true;
+  };
+  resize();
+  return {
+    resize,
+    draw(t: number, dt: number, weight: number, day: number, g: SurfGrid) {
+      if (shown) {
+        ltx.clearRect(0, 0, stage.w, stage.h);
+        stx.clearRect(0, 0, stage.w, stage.h);
+      }
+      shown = weight >= 0.003;
+      if (!shown) {
+        low.style.visibility = sky.style.visibility = 'hidden';
+        return;
+      }
+      const drawn = inner.draw(ltx, stx, t, dt, weight, day, g);
+      low.style.visibility = drawn.crabs ? '' : 'hidden';
+      sky.style.visibility = drawn.gulls ? '' : 'hidden'; // hidden, empty canvases cost nothing
     },
   };
 }
