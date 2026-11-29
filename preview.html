@@ -1,0 +1,287 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Koi Pond — Composability Playground</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #08181c;
+        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+        color: #eef6f4;
+      }
+      #hud {
+        position: fixed;
+        left: 16px;
+        bottom: 16px;
+        z-index: 100;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding: 12px 14px;
+        min-width: 280px;
+        max-width: min(360px, calc(100vw - 32px));
+        border-radius: 12px;
+        background: rgba(9, 22, 26, 0.72);
+        border: 1px solid rgba(190, 232, 224, 0.18);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+        font-size: 12px;
+        user-select: none;
+      }
+      #hud.collapsed .body {
+        display: none;
+      }
+      #hud.collapsed {
+        min-width: auto;
+        padding: 8px 12px;
+      }
+      .row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+      .title {
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        font-size: 13px;
+      }
+      .body {
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+      .pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+      button {
+        appearance: none;
+        border: 1px solid rgba(190, 232, 224, 0.2);
+        background: rgba(255, 255, 255, 0.07);
+        color: #e4f3f0;
+        padding: 4px 9px;
+        border-radius: 7px;
+        font-size: 11.5px;
+        cursor: pointer;
+        transition: background 0.15s, border-color 0.15s;
+      }
+      button:hover {
+        background: rgba(255, 255, 255, 0.15);
+      }
+      button.active {
+        background: rgba(224, 178, 72, 0.28);
+        border-color: rgba(238, 196, 92, 0.75);
+        color: #fff6dc;
+      }
+      .slider-row {
+        display: grid;
+        grid-template-columns: 74px 1fr 38px;
+        align-items: center;
+        gap: 8px;
+      }
+      .slider-row label {
+        color: rgba(220, 240, 236, 0.82);
+      }
+      .slider-row input[type='range'] {
+        width: 100%;
+        accent-color: #dfb450;
+        cursor: pointer;
+      }
+      .val {
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+        color: rgba(240, 248, 245, 0.92);
+      }
+      .divider {
+        height: 1px;
+        background: rgba(190, 232, 224, 0.14);
+      }
+      .hint {
+        font-size: 11px;
+        color: rgba(198, 226, 220, 0.68);
+      }
+    </style>
+  </head>
+  <body>
+    <div id="hud">
+      <div class="row">
+        <span class="title">Koi Pond Preview</span>
+        <div style="display: flex; gap: 5px">
+          <button id="btn-time">Night</button>
+          <button id="btn-reroll">Re-roll</button>
+          <button id="btn-toggle">Hide</button>
+        </div>
+      </div>
+      <div class="body">
+        <div class="pills" id="biome-pills"></div>
+        <div id="kelp-controls" style="display: flex; flex-direction: column; gap: 7px">
+          <div class="divider"></div>
+          <div class="slider-row">
+            <label for="sl-tension">Tension</label>
+            <input id="sl-tension" type="range" min="0" max="1" step="0.02" value="0.22" />
+            <span class="val" id="val-tension">0.22</span>
+          </div>
+          <div class="slider-row">
+            <label for="sl-reach">Reach</label>
+            <input id="sl-reach" type="range" min="65" max="240" step="5" value="135" />
+            <span class="val" id="val-reach">135</span>
+          </div>
+          <div class="slider-row">
+            <label for="sl-strands">Strands</label>
+            <input id="sl-strands" type="range" min="5" max="20" step="1" value="13" />
+            <span class="val" id="val-strands">13</span>
+          </div>
+        </div>
+        <div class="hint">Move pointer across water to part kelp &amp; guide fauna.</div>
+      </div>
+    </div>
+
+    <script type="module">
+      import { createPond, biomes, benthos, flora, species } from '/src/index.ts';
+
+      const mixedReef = biomes.reef.extend({
+        id: 'mixed-reef',
+        benthos: [
+          benthos.shelfCoral({ density: 0.55, smallPerLarge: 1 }),
+          benthos.staghornCoral({ density: 1.25 }),
+          benthos.brainCoral({ density: 1.25 }),
+          benthos.tableCoral({ density: 1.0 }),
+          benthos.rockOutcrops({ density: 0.5 }),
+        ],
+        fauna: [
+          ...biomes.reef.fauna,
+          { species: species.mantaRay, mode: 'solitary', count: 2, depthRange: [0.18, 0.34] },
+          { species: species.humpbackWhale, mode: 'visitor', count: 1, every: [35, 70], initialDelay: [4, 10] },
+        ],
+      });
+
+      const pelagicShowcase = biomes.pelagic.extend({
+        id: 'pelagic-showcase',
+        fauna: [
+          { species: species.reefFish, mode: 'school', density: { divisor: 24000, min: 18, max: 40 } },
+          { species: species.mantaRay, mode: 'solitary', count: 2, depthRange: [0.18, 0.35] },
+          { species: species.eagleRay, mode: 'solitary', count: 1, depthRange: [0.22, 0.36] },
+          { species: species.whaleShark, mode: 'solitary', count: 1, depthRange: [0.2, 0.36] },
+          { species: species.humpbackWhale, mode: 'solitary', count: 1, depthRange: [0.14, 0.26] },
+          { species: species.orca, mode: 'solitary', count: 2, depthRange: [0.16, 0.3] },
+        ],
+      });
+
+      const BIOME_LIST = [
+        { key: 'kelp-forest', label: 'Kelp Forest', spec: biomes.kelpForest },
+        { key: 'mixed-reef', label: 'Mixed Reef', spec: mixedReef },
+        { key: 'pelagic', label: 'Pelagic', spec: pelagicShowcase },
+        { key: 'reef', label: 'Reef', spec: biomes.reef },
+        { key: 'pond', label: 'Pond', spec: biomes.pond },
+        { key: 'stream', label: 'Stream', spec: biomes.stream },
+        { key: 'beach', label: 'Beach', spec: biomes.beach },
+      ];
+
+      let activeKey = 'kelp-forest';
+      let currentTime = 'day';
+      let tension = 0.22;
+      let reach = 135;
+      let strands = 13;
+      let tuneRev = 0;
+
+      const makeKelpSpec = () =>
+        biomes.kelpForest.extend({
+          id: `kelp-forest-${++tuneRev}`,
+          flora: [
+            flora.seagrass({ density: 0.9 }),
+            flora.kelpForest({
+              anchorOn: 'outcrop',
+              stalksPerCluster: [Math.max(4, strands - 3), strands + 3],
+              reach: [Math.round(reach * 0.7), Math.round(reach * 1.28)],
+              tension,
+            }),
+          ],
+        });
+
+      const pond = createPond({ biome: makeKelpSpec(), time: currentTime, zIndex: 0 });
+
+      const pillsEl = document.getElementById('biome-pills');
+      const kelpControlsEl = document.getElementById('kelp-controls');
+      const hudEl = document.getElementById('hud');
+      const btnTime = document.getElementById('btn-time');
+      const btnReroll = document.getElementById('btn-reroll');
+      const btnToggle = document.getElementById('btn-toggle');
+      const slTension = document.getElementById('sl-tension');
+      const slReach = document.getElementById('sl-reach');
+      const slStrands = document.getElementById('sl-strands');
+      const valTension = document.getElementById('val-tension');
+      const valReach = document.getElementById('val-reach');
+      const valStrands = document.getElementById('val-strands');
+
+      function renderPills() {
+        pillsEl.innerHTML = '';
+        for (const item of BIOME_LIST) {
+          const btn = document.createElement('button');
+          btn.textContent = item.label;
+          if (item.key === activeKey) btn.className = 'active';
+          btn.addEventListener('click', () => {
+            activeKey = item.key;
+            kelpControlsEl.style.display = activeKey === 'kelp-forest' ? 'flex' : 'none';
+            renderPills();
+            pond?.setBiome(activeKey === 'kelp-forest' ? makeKelpSpec() : item.spec);
+          });
+          pillsEl.appendChild(btn);
+        }
+      }
+      renderPills();
+
+      let applyTimer = 0;
+      const scheduleKelpUpdate = () => {
+        clearTimeout(applyTimer);
+        applyTimer = window.setTimeout(() => {
+          if (activeKey === 'kelp-forest') pond?.setBiome(makeKelpSpec());
+        }, 160);
+      };
+
+      slTension.addEventListener('input', () => {
+        tension = parseFloat(slTension.value);
+        valTension.textContent = tension.toFixed(2);
+        scheduleKelpUpdate();
+      });
+      slReach.addEventListener('input', () => {
+        reach = parseInt(slReach.value, 10);
+        valReach.textContent = String(reach);
+        scheduleKelpUpdate();
+      });
+      slStrands.addEventListener('input', () => {
+        strands = parseInt(slStrands.value, 10);
+        valStrands.textContent = String(strands);
+        scheduleKelpUpdate();
+      });
+
+      btnTime.addEventListener('click', () => {
+        currentTime = currentTime === 'day' ? 'night' : 'day';
+        btnTime.textContent = currentTime === 'day' ? 'Night' : 'Day';
+        pond?.setTime(currentTime);
+      });
+
+      btnReroll.addEventListener('click', () => {
+        if (activeKey === 'kelp-forest') pond?.setBiome(makeKelpSpec());
+        else pond?.reroll();
+      });
+
+      btnToggle.addEventListener('click', () => {
+        hudEl.classList.toggle('collapsed');
+        btnToggle.textContent = hudEl.classList.contains('collapsed') ? 'Controls' : 'Hide';
+      });
+    </script>
+  </body>
+</html>
