@@ -1,8 +1,8 @@
-// Giant kelp forest flora (Macrocystis): multi-strand 3D-projected kelp beds anchored to rocky
-// outcrops (or organic clusters). Each bed mixes submerged-only young stalks with independent
-// surface-reaching strands that rise visibly from the depths on `understory` (Beer-Lambert depth-
-// tinted beneath swimming fauna) and stream downstream on `canopy` in sinuous golden-ochre
-// floating ribbons with expanding lanceolate blades, delicate pneumatocysts, and apical plumes.
+// Giant kelp forest flora (Macrocystis): 3D-projected multi-strand kelp beds anchored to rocky
+// outcrops (or organic clusters). Buoyant stalks rise largely upright from the depths on
+// `understory` (Beer-Lambert depth-tinted spiral fronds beneath swimming fauna), then unfurl at
+// the surface on `canopy` where gentle surface currents and passing swells curve and trail the
+// floating ends—augmented by continuous baseline swaying and secondary blade flutter.
 import type { Habitat, HabitatKind, RGB, WaterWorld } from '../engine/world.ts';
 import type { RenderSlots } from '../biomes/types.ts';
 import type { FloraInstance, FloraSpec } from './types.ts';
@@ -10,16 +10,21 @@ import type { FloraInstance, FloraSpec } from './types.ts';
 const rand = (a: number, b: number) => a + (b - a) * Math.random();
 const TAU = Math.PI * 2;
 
+function lerpAngle(a: number, b: number, t: number): number {
+  const d = ((((b - a + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+  return a + d * t;
+}
+
 export interface KelpForestOptions {
   /** Habitat kind to anchor kelp beds onto (default 'outcrop'; falls back to organic clusters). */
   anchorOn?: HabitatKind;
-  /** Independent stalk strands per bed [min, max] (default [8, 14]). */
+  /** Independent stalk strands per bed [min, max] (default [9, 15]). */
   stalksPerCluster?: readonly [number, number];
   /** Bed density multiplier when no anchor habitats exist (default 1). */
   density?: number;
-  /** Floating canopy reach in stage px [min, max] (default [165, 290]). */
+  /** Floating surface tail reach in stage px [min, max] (default [115, 205]). */
   reach?: readonly [number, number];
-  /** Fraction of submerged-only juvenile strands per bed (0..0.7, default 0.38). */
+  /** Fraction of submerged-only upright juvenile strands per bed (0..0.7, default 0.38). */
   submergedRatio?: number;
   /** Base surface canopy hue in degrees (default 46, warm golden-ochre kelp). */
   hue?: number;
@@ -34,9 +39,11 @@ interface KelpNode {
   segLen: number;
   bladeLen: number;
   bladeWidth: number;
-  bladeSweep: number; // backward sweep angle off stipe tangent (rad)
+  bladeSweep: number; // angle off stipe tangent (wider/spiral on upright stalks, swept on floating tails)
   bladeCurve: number; // subtle ribbon bend (rad)
   bladeSide: 1 | -1;
+  bladePhase: number; // independent phase for secondary blade flutter
+  bladeFreq: number; // independent frequency (rad/s) for secondary blade flutter
   doubleBlade: boolean;
   apical: boolean;
 }
@@ -44,11 +51,15 @@ interface KelpNode {
 interface KelpStrand {
   hx: number; // holdfast x
   hy: number; // holdfast y
-  surface: boolean; // true = climbs to surface and streams; false = submerged-only mid-water stalk
+  surface: boolean; // true = climbs upright to surface & trails; false = upright submerged stalk
   surfaceIdx: number; // first node index in the floating surface canopy (nodes.length if submerged)
-  lateralBias: number; // cross-stream angular spread (rad) so strands fan organically
-  bow: number; // persistent S-curvature bias so adjacent ribbons separate naturally
+  columnAngle: number; // gentle 3D upright lean azimuth around holdfast
+  crownAngle: number; // organic outward direction where the buoyant stalk first breaks the surface
+  tipFan: number; // slight per-strand downstream spread at the floating trailing tip
+  bow: number; // organic curvature along the floating ribbon
   phase: number;
+  driftPhase: number; // slow independent baseline sway phase
+  driftSpeed: number; // slow baseline buoyant drift frequency (rad/s)
   waveSpeed: number;
   waveFreq: number;
   waveAmp: number;
@@ -56,36 +67,43 @@ interface KelpStrand {
   nodes: KelpNode[];
 }
 
-const SUBMERGED_DEEP_RGB: RGB = [80, 112, 54];
-const SUBMERGED_MID_RGB: RGB = [118, 140, 50];
-const SUBMERGED_HIGH_RGB: RGB = [156, 146, 50];
+const SUBMERGED_DEEP_RGB: RGB = [78, 114, 56];
+const SUBMERGED_MID_RGB: RGB = [116, 142, 52];
+const SUBMERGED_HIGH_RGB: RGB = [156, 148, 52];
 
-// Resolves prevailing local flow unit vector (stage axes, y down) from stream flow or ocean swell.
-function prevailingFlowDir(world: WaterWorld, x: number, y: number, t: number): { dx: number; dy: number; swellPhase: number } {
+// Resolves prevailing local flow unit vector & strength (0 = calm, ~0.35 = coastal swell, 1 = strong stream).
+function prevailingFlow(
+  world: WaterWorld,
+  x: number,
+  y: number,
+  t: number,
+): { dx: number; dy: number; strength: number; swellPhase: number } {
   const surf = world.surface(x, y, t);
   if (world.flowMeta.strength > 0.05) {
     const v = world.velocity(x, y, 0.15, t);
     const mag = Math.hypot(v.vx, v.vy);
+    const str = Math.min(1, 0.45 + 0.55 * world.flowMeta.strength);
     if (mag > 1) {
       const fx = world.flowMeta.downstream.x * 0.45 + (v.vx / mag) * 0.55;
       const fy = world.flowMeta.downstream.y * 0.45 + (v.vy / mag) * 0.55;
       const len = Math.hypot(fx, fy) || 1;
-      return { dx: fx / len, dy: fy / len, swellPhase: surf.phase };
+      return { dx: fx / len, dy: fy / len, strength: str, swellPhase: surf.phase };
     }
-    return { dx: world.flowMeta.downstream.x, dy: world.flowMeta.downstream.y, swellPhase: surf.phase };
+    return { dx: world.flowMeta.downstream.x, dy: world.flowMeta.downstream.y, strength: str, swellPhase: surf.phase };
   }
 
   const sLen = Math.hypot(surf.dir.x, surf.dir.y);
   if (sLen > 1e-4) {
-    return { dx: surf.dir.x / sLen, dy: surf.dir.y / sLen, swellPhase: surf.phase };
+    // Gentle coastal surface drift: upright stalks stay mostly vertical while trailing ends curve with the swell.
+    return { dx: surf.dir.x / sLen, dy: surf.dir.y / sLen, strength: 0.34, swellPhase: surf.phase };
   }
 
   const v = world.velocity(x, y, 0.15, t);
   const vLen = Math.hypot(v.vx, v.vy);
   if (vLen > 1) {
-    return { dx: v.vx / vLen, dy: v.vy / vLen, swellPhase: 0 };
+    return { dx: v.vx / vLen, dy: v.vy / vLen, strength: Math.min(0.85, vLen / 45), swellPhase: 0 };
   }
-  return { dx: 1, dy: 0, swellPhase: 0 };
+  return { dx: 1, dy: 0, strength: 0.08, swellPhase: 0 };
 }
 
 // Draws an organic, gently curving lanceolate giant-kelp blade anchored at (x, y).
@@ -171,9 +189,9 @@ function appendSmoothStipe(path: Path2D, nodes: KelpNode[], from: number, to: nu
 
 export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
   const anchorOn = opts.anchorOn ?? 'outcrop';
-  const stalksRange = opts.stalksPerCluster ?? [8, 14];
+  const stalksRange = opts.stalksPerCluster ?? [9, 15];
   const density = opts.density ?? 1;
-  const reachRange = opts.reach ?? [165, 290];
+  const reachRange = opts.reach ?? [115, 205];
   const submergedRatio = Math.max(0, Math.min(0.7, opts.submergedRatio ?? 0.38));
   const baseHue = opts.hue ?? 46;
 
@@ -188,30 +206,42 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
         hx: number,
         hy: number,
         surface: boolean,
-        totalReach: number,
-        initDir: { dx: number; dy: number },
-        fanBias: number,
+        floatReach: number,
+        initFlow: { dx: number; dy: number; strength: number },
+        radialHint: number,
       ): KelpStrand => {
-        const nodeCount = surface ? Math.round(rand(10, 13)) : Math.round(rand(7, 9));
-        // Stagger surface breakout across strands so rising columns overlap organically with floating trails.
-        const surfaceIdx = surface ? Math.round(rand(3, 5)) : nodeCount + 1;
-        const lateralBias = fanBias + rand(-0.16, 0.16);
-        const bow = rand(-0.34, 0.34);
-        const phase = rand(0, TAU);
-        const waveSpeed = rand(0.85, 1.32);
-        const waveFreq = rand(3.1, 4.6);
-        const waveAmp = surface ? rand(16, 30) : rand(9, 17);
+        const nodeCount = surface ? Math.round(rand(10, 12)) : Math.round(rand(6, 8));
+        // 4-5 nodes form the largely upright rising column; remaining 5-7 nodes form the floating tail.
+        const surfaceIdx = surface ? Math.round(rand(4, 5)) : nodeCount + 1;
 
-        // Projected segment lengths: foreshortened while climbing vertically, sleek & extended on surface.
+        const flowAng = Math.atan2(initFlow.dy, initFlow.dx);
+        // Upright stalks lean gently in varied 360° directions around their holdfast; only strong
+        // currents pull the rising column noticeably downstream.
+        const columnAngle = lerpAngle(radialHint + rand(-0.65, 0.65), flowAng, initFlow.strength * 0.45);
+        // When a stalk breaks onto the surface, it arches out loosely in its own buoyant direction
+        // (wide organic spread ~±1.15 rad around the gentle drift), then its trailing end curves
+        // progressively with the surface current/swell.
+        const looseSpread = rand(-1.25, 1.25) * (1 - 0.6 * initFlow.strength);
+        const crownAngle = lerpAngle(columnAngle, flowAng + looseSpread, 0.45 + 0.35 * initFlow.strength);
+        const tipFan = rand(-0.42, 0.42) * (1 - 0.55 * initFlow.strength);
+        const bow = rand(-0.45, 0.45);
+
+        const phase = rand(0, TAU);
+        const driftPhase = rand(0, TAU);
+        const driftSpeed = rand(0.32, 0.58);
+        const waveSpeed = rand(0.75, 1.22);
+        const waveFreq = rand(2.8, 4.3);
+        const waveAmp = surface ? rand(14, 26) : rand(7, 13);
+
+        // Largely upright column = compact horizontal projection (~22-44 px total rise offset),
+        // while the floating surface tail drapes out smoothly across the water surface.
         const riseCount = surface ? surfaceIdx : nodeCount;
         const floatCount = surface ? nodeCount - surfaceIdx : 0;
-        const riseBudget = surface ? totalReach * rand(0.28, 0.42) : totalReach * rand(0.45, 0.65);
-        const floatBudget = surface ? totalReach - riseBudget : 0;
-        const riseSeg = riseBudget / Math.max(1, riseCount);
-        const floatSeg = floatCount > 0 ? floatBudget / floatCount : 0;
+        const uprightSpan = surface ? rand(24, 46) * (0.8 + 0.75 * initFlow.strength) : rand(26, 54);
+        const riseSeg = uprightSpan / Math.max(1, riseCount);
+        const floatSeg = floatCount > 0 ? floatReach / floatCount : 0;
 
-        const maxSubZ = rand(0.26, 0.48);
-        const baseAng = Math.atan2(initDir.dy, initDir.dx);
+        const maxSubZ = rand(0.24, 0.46);
         const nodes: KelpNode[] = [];
 
         let cx = hx;
@@ -220,57 +250,66 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
           const frac = i / nodeCount;
           let z: number;
           let segLen: number;
+          let segAng = columnAngle;
+
           if (!surface) {
             const tRise = Math.pow(frac, 0.85);
             z = 0.96 - (0.96 - maxSubZ) * tRise;
-            segLen = riseSeg * rand(0.9, 1.12);
+            segLen = riseSeg * rand(0.88, 1.14);
+            segAng = lerpAngle(columnAngle + bow * 0.45 * frac, flowAng, initFlow.strength * 0.45 * frac);
           } else if (i < surfaceIdx) {
             const tRise = i / surfaceIdx;
-            z = 0.96 - 0.84 * Math.pow(tRise, 0.82);
-            segLen = riseSeg * (0.85 + 0.3 * tRise);
+            z = 0.96 - 0.85 * Math.pow(tRise, 0.82);
+            segLen = riseSeg * (0.78 + 0.44 * tRise);
+            segAng = lerpAngle(columnAngle, crownAngle, tRise * 0.65);
           } else {
             const tFloat = (i - surfaceIdx) / Math.max(1, nodeCount - surfaceIdx);
             z = 0.08 * (1 - tFloat) + 0.02 * tFloat;
-            segLen = floatSeg * (i >= nodeCount - 1 ? 0.78 : rand(0.94, 1.14));
+            segLen = floatSeg * (i >= nodeCount - 1 ? 0.78 : rand(0.92, 1.12));
+            // Trailing end progressively pulled by surface current/swell.
+            const endPull = Math.min(0.95, (0.12 + 0.62 * tFloat * tFloat) * (0.62 + 0.65 * initFlow.strength));
+            segAng = lerpAngle(crownAngle + bow * tFloat, flowAng + tipFan, endPull);
           }
 
           if (i > 0) {
-            const ang = baseAng + lateralBias * (0.4 + 0.6 * frac) + bow * (frac - 0.32);
-            const sx = Math.cos(ang);
-            const sy = Math.sin(ang);
+            const sx = Math.cos(segAng);
+            const sy = Math.sin(segAng);
             const px = -sy;
             const py = sx;
-            const wave = Math.sin(-frac * waveFreq + phase) * waveAmp * (0.2 + 0.8 * frac) * 0.28;
-            cx += sx * segLen * 0.93 + px * wave;
-            cy += sy * segLen * 0.93 + py * wave;
+            const wave = Math.sin(-frac * waveFreq + phase) * waveAmp * (0.18 + 0.82 * frac) * 0.24;
+            cx += sx * segLen * 0.92 + px * wave;
+            cy += sy * segLen * 0.92 + py * wave;
           }
 
           const apical = surface && i >= nodeCount - 2;
-          // Expanding frond profile: narrow base -> expanding submerged blades -> sleek broad
-          // surface fronds -> tapered apical growing plume at the downstream tip.
+          // Expanding frond profile:
+          // - Upright submerged stalks carry spiral-radiating fronds (wider sweep angles ~0.75..1.35 rad)
+          // - Buoyant surface crowns unfurl broad, full golden-ochre blades
+          // - Trailing ends sweep more streamlined into tapered apical growing plumes
           let bladeLen: number;
           let bladeWidth: number;
           let bladeSweep: number;
           if (!surface) {
-            bladeLen = (12 + 20 * Math.sin(Math.min(1, frac * 1.06) * Math.PI * 0.82)) * rand(0.86, 1.16);
-            bladeWidth = bladeLen * rand(0.19, 0.24);
-            bladeSweep = rand(0.32, 0.52);
+            bladeLen = (13 + 19 * Math.sin(Math.min(1, frac * 1.06) * Math.PI * 0.84)) * rand(0.86, 1.16);
+            bladeWidth = bladeLen * rand(0.21, 0.27);
+            bladeSweep = rand(0.75, 1.35);
           } else if (i < surfaceIdx) {
             const rFrac = i / surfaceIdx;
-            bladeLen = (11 + 19 * rFrac) * rand(0.85, 1.15);
-            bladeWidth = bladeLen * rand(0.19, 0.25);
-            bladeSweep = rand(0.34, 0.52);
+            bladeLen = (12 + 18 * rFrac) * rand(0.85, 1.15);
+            bladeWidth = bladeLen * rand(0.21, 0.27);
+            bladeSweep = rand(0.72, 1.28);
           } else if (apical) {
             const tipStep = nodeCount - i; // 2, 1, 0
-            bladeLen = (16 + 8 * tipStep) * rand(0.88, 1.15);
-            bladeWidth = bladeLen * rand(0.18, 0.23);
-            bladeSweep = rand(0.16, 0.3);
+            bladeLen = (16 + 8 * tipStep) * rand(0.88, 1.14);
+            bladeWidth = bladeLen * rand(0.19, 0.24);
+            bladeSweep = rand(0.18, 0.34);
           } else {
             const fFrac = (i - surfaceIdx) / Math.max(1, nodeCount - surfaceIdx - 2);
-            const swellBell = Math.sin(Math.min(1, 0.22 + fFrac * 0.75) * Math.PI);
-            bladeLen = (27 + 19 * swellBell) * rand(0.86, 1.18);
-            bladeWidth = bladeLen * rand(0.2, 0.26);
-            bladeSweep = rand(0.26, 0.46);
+            const swellBell = Math.sin(Math.min(1, 0.28 + fFrac * 0.7) * Math.PI);
+            bladeLen = (26 + 18 * swellBell) * rand(0.86, 1.18);
+            bladeWidth = bladeLen * rand(0.21, 0.27);
+            // Wider buoyant unfurl at the crown, sweeping back more gracefully along the trailing end.
+            bladeSweep = rand(0.55, 0.85) * (1 - fFrac * 0.45);
           }
 
           nodes.push({
@@ -283,9 +322,11 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
             bladeLen,
             bladeWidth,
             bladeSweep,
-            bladeCurve: rand(-0.26, 0.26),
+            bladeCurve: rand(-0.28, 0.28),
             bladeSide: i % 2 === 0 ? 1 : -1,
-            doubleBlade: surface && i >= surfaceIdx && i < nodeCount - 1 && Math.random() < 0.44,
+            bladePhase: rand(0, TAU),
+            bladeFreq: rand(1.15, 2.05),
+            doubleBlade: surface && i >= surfaceIdx && i < nodeCount - 1 && Math.random() < 0.48,
             apical,
           });
         }
@@ -296,9 +337,13 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
           hy,
           surface,
           surfaceIdx,
-          lateralBias,
+          columnAngle,
+          crownAngle,
+          tipFan,
           bow,
           phase,
+          driftPhase,
+          driftSpeed,
           waveSpeed,
           waveFreq,
           waveAmp,
@@ -319,7 +364,6 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
           for (let idx = 0; idx < anchors.length; idx++) {
             const a = anchors[idx];
             if (a.x < -pad || a.x > w + pad || a.y < -pad || a.y > h + pad) continue;
-            // Mix denser hero beds with lighter satellite stands to preserve open emerald swim lanes.
             const dense = idx % 2 === 0 || a.r >= 72;
             beds.push({ x: a.x, y: a.y, r: Math.max(48, a.r), dense });
           }
@@ -339,29 +383,27 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
         }
 
         for (const bed of beds) {
-          const flow = prevailingFlowDir(world, bed.x, bed.y, 0);
+          const flow = prevailingFlow(world, bed.x, bed.y, 0);
           const flowAng = Math.atan2(flow.dy, flow.dx);
-          const crossX = -flow.dy;
-          const crossY = flow.dx;
 
-          // Spread holdfast sub-tufts generously across the rocky reef (both cross-stream and
-          // slightly staggered along-stream) so individual strands stream in distinct ribbons
-          // with emerald water glinting between them rather than pinching into a single bouquet.
-          const tuftCount = bed.dense ? Math.round(rand(3, 4)) : Math.round(rand(2, 3));
-          const tufts: { x: number; y: number; spread: number }[] = [];
+          // Organic multi-tuft holdfast patches scattered naturally across the rocky reef outcrop
+          // so upright columns rise throughout the rock slab rather than only from one edge.
+          const tuftCount = bed.dense ? Math.round(rand(3, 5)) : Math.round(rand(2, 3));
+          const tufts: { x: number; y: number; spread: number; ang: number }[] = [];
+          const baseRot = rand(0, TAU);
           for (let tf = 0; tf < tuftCount; tf++) {
-            const slot = tuftCount === 1 ? 0 : (tf / (tuftCount - 1) - 0.5) * 2;
-            const along = rand(-0.48, 0.48) * bed.r;
-            const across = (slot * 0.72 + rand(-0.22, 0.22)) * bed.r;
+            const ang = baseRot + (tf / tuftCount) * TAU + rand(-0.45, 0.45);
+            const dist = tf === 0 ? bed.r * rand(0.05, 0.25) : bed.r * rand(0.32, 0.72);
             tufts.push({
-              x: bed.x + flow.dx * along + crossX * across,
-              y: bed.y + flow.dy * along + crossY * across,
-              spread: bed.r * (bed.dense ? 0.36 : 0.28),
+              x: bed.x + Math.cos(ang) * dist,
+              y: bed.y + Math.sin(ang) * dist,
+              spread: bed.r * (bed.dense ? 0.34 : 0.26),
+              ang,
             });
           }
 
-          const densityScale = bed.dense ? rand(1.0, 1.24) : rand(0.6, 0.85);
-          const nStrands = Math.max(4, Math.round(rand(stalksRange[0], stalksRange[1]) * densityScale));
+          const densityScale = bed.dense ? rand(1.0, 1.25) : rand(0.62, 0.86);
+          const nStrands = Math.max(5, Math.round(rand(stalksRange[0], stalksRange[1]) * densityScale));
           const nSubmerged = Math.min(nStrands - 2, Math.max(1, Math.round(nStrands * submergedRatio)));
 
           let reachSum = 0;
@@ -375,26 +417,25 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
             const hy = tuft.y + Math.sin(a) * dist;
             const surface = i >= nSubmerged;
             const sizeScale = (0.76 + 0.3 * Math.min(1.4, bed.r / 85)) * (bed.dense ? 1.06 : 0.86);
-            const reach = rand(reachRange[0], reachRange[1]) * sizeScale;
-            const tSlot = nStrands > 1 ? (i / (nStrands - 1) - 0.5) * 2 : 0;
-            const fanBias = tSlot * (surface ? 0.24 : 0.44);
-            const localFlow = prevailingFlowDir(world, hx, hy, 0);
-            strands.push(buildStrand(hx, hy, surface, reach, localFlow, fanBias));
+            const floatReach = rand(reachRange[0], reachRange[1]) * sizeScale;
+            const radialHint = Math.atan2(hy - bed.y, hx - bed.x);
+            const localFlow = prevailingFlow(world, hx, hy, 0);
+            strands.push(buildStrand(hx, hy, surface, floatReach, localFlow, radialHint));
             if (surface) {
-              reachSum += reach;
+              reachSum += floatReach;
               surfCount++;
             }
           }
 
-          // Shift emitted canopy habitat slightly downstream so sheltering fauna (garibaldi) hover
-          // right inside the streaming golden-ochre fronds rather than over the bare upstream rock.
+          // Canopy habitat stays centered over the upright kelp reef with a gentle downstream shift
+          // proportional to current strength so garibaldi shelter right inside the kelp crowns.
           const meanReach = surfCount > 0 ? reachSum / surfCount : reachRange[0];
-          const shift = meanReach * 0.38;
+          const shift = meanReach * (0.14 + 0.24 * flow.strength);
           habitats.push({
             kind: 'canopy',
             x: bed.x + Math.cos(flowAng) * shift,
             y: bed.y + Math.sin(flowAng) * shift,
-            r: Math.max(90, bed.r * 1.15 + meanReach * 0.28),
+            r: Math.max(90, bed.r * 1.18 + meanReach * 0.25),
             zRange: [0.04, 0.72],
             tags: ['kelp'],
           });
@@ -423,56 +464,86 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
 
           for (const st of strands) {
             const nodes = st.nodes;
+            const n = nodes.length;
             nodes[0].x = st.hx;
             nodes[0].y = st.hy;
 
-            const baseFlow = prevailingFlowDir(world, st.hx, st.hy, t);
-            const baseAng = Math.atan2(baseFlow.dy, baseFlow.dx);
+            const baseFlow = prevailingFlow(world, st.hx, st.hy, t);
+            const baseFlowAng = Math.atan2(baseFlow.dy, baseFlow.dx);
 
-            for (let i = 1; i < nodes.length; i++) {
+            // Baseline slow buoyant column sway (continuous subtle Lissajous drift even in calm water).
+            const baseSwayX =
+              Math.sin(t * st.driftSpeed + st.driftPhase) * 6.5 +
+              Math.sin(t * (st.driftSpeed * 1.9) + st.phase) * 2.8;
+            const baseSwayY =
+              Math.cos(t * (st.driftSpeed * 0.83) + st.driftPhase * 1.3) * 6.5 +
+              Math.cos(t * (st.driftSpeed * 1.65) + st.phase * 0.7) * 2.8;
+
+            for (let i = 1; i < n; i++) {
               const prev = nodes[i - 1];
               const cur = nodes[i];
-              const frac = i / (nodes.length - 1);
+              const frac = i / (n - 1);
               const depthFactor = 1 - 0.62 * cur.z;
 
               const vel = world.velocity(cur.x, cur.y, cur.z, t);
-              const localSurf = world.surface(cur.x, cur.y, t);
-              const sLen = Math.hypot(localSurf.dir.x, localSurf.dir.y);
-              const dirAng =
-                world.flowMeta.strength > 0.05
-                  ? baseAng
-                  : sLen > 1e-4
-                    ? Math.atan2(localSurf.dir.y, localSurf.dir.x)
-                    : baseAng;
+              const localFlow = prevailingFlow(world, cur.x, cur.y, t);
+              const flowAng =
+                world.flowMeta.strength > 0.05 ? baseFlowAng : Math.atan2(localFlow.dy, localFlow.dx);
+              const curStr = localFlow.strength;
 
-              // Strand-specific stream angle (gentle wake fan + persistent organic S-bow).
-              const ang = dirAng + st.lateralBias * (0.4 + 0.6 * frac) + st.bow * (frac - 0.32);
-              const sx = Math.cos(ang);
-              const sy = Math.sin(ang);
+              // Determine segment rest direction:
+              // - Upright rising column keeps its own gentle 3D azimuth (only noticeably bent in strong current).
+              // - Surface crown unfurls organically in `crownAngle`.
+              // - Trailing ends progressively bend toward the surface current/swell direction.
+              let segAng: number;
+              let surfFrac = 0;
+              const isFloating = st.surface && i >= st.surfaceIdx;
+
+              if (!st.surface) {
+                segAng = lerpAngle(st.columnAngle + st.bow * 0.45 * frac, flowAng, curStr * 0.45 * frac);
+              } else if (!isFloating) {
+                const tRise = i / st.surfaceIdx;
+                segAng = lerpAngle(st.columnAngle, st.crownAngle, tRise * 0.65);
+                segAng = lerpAngle(segAng, flowAng, curStr * 0.35 * tRise);
+              } else {
+                surfFrac = (i - st.surfaceIdx) / Math.max(1, n - 1 - st.surfaceIdx);
+                // Swell crest momentarily strengthens the pull on the trailing ends; trough lets them drift freer.
+                const crestPull = Math.max(0, Math.cos(localFlow.swellPhase)) * 0.14 * surfFrac;
+                const endPull = Math.min(0.95, (0.12 + 0.62 * surfFrac * surfFrac) * (0.62 + 0.65 * curStr) + crestPull);
+                segAng = lerpAngle(st.crownAngle + st.bow * surfFrac, flowAng + st.tipFan, endPull);
+              }
+
+              const sx = Math.cos(segAng);
+              const sy = Math.sin(segAng);
               const px = -sy;
               const py = sx;
 
-              // Swell crest stretches fronds downstream; trough relaxes them so S-waves broaden lazily.
-              const swellSurge = Math.cos(localSurf.phase);
-              const stretch = (0.86 + 0.14 * swellSurge * depthFactor) * (st.surface && i >= st.surfaceIdx ? 1.0 : 0.88);
+              // Passing swell crest gently stretches floating ends; trough relaxes into lazy S-undulation.
+              const swellSurge = Math.cos(localFlow.swellPhase);
+              const stretch = isFloating
+                ? 0.88 + 0.11 * swellSurge * (0.35 + 0.65 * surfFrac)
+                : 0.86 + 0.08 * swellSurge * depthFactor;
 
-              // Travelling S-wave propagating from holdfast downstream to the apical tip.
+              // Travelling S-wave along the strand + baseline secondary buoyant sway.
               const primaryWave = Math.sin(t * st.waveSpeed - frac * st.waveFreq + st.phase);
-              const ripple = Math.sin(t * st.waveSpeed * 1.62 - frac * 6.4 + st.phase * 1.7) * 0.34;
-              const troughRelax = 1 - 0.22 * Math.max(0, swellSurge);
-              const latOffset = (primaryWave + ripple) * st.waveAmp * (0.18 + 0.82 * frac) * depthFactor * troughRelax;
+              const secondaryRipple = Math.sin(t * st.waveSpeed * 1.72 - frac * 6.6 + st.phase * 1.7) * 0.38;
+              const latOffset = (primaryWave + secondaryRipple) * st.waveAmp * (0.2 + 0.8 * frac) * depthFactor;
 
-              const restX = prev.x + sx * cur.segLen * stretch + px * latOffset * 0.32;
-              const restY = prev.y + sy * cur.segLen * stretch + py * latOffset * 0.32;
+              const ambientScale = (0.18 + 0.82 * frac) * (0.45 + 0.55 * depthFactor);
+              const restX = prev.x + sx * cur.segLen * stretch + px * latOffset * 0.3 + baseSwayX * ambientScale * 0.36;
+              const restY = prev.y + sy * cur.segLen * stretch + py * latOffset * 0.3 + baseSwayY * ambientScale * 0.36;
 
-              const velWeight = (0.35 + 0.9 * depthFactor) * (st.surface && i >= st.surfaceIdx ? 1.05 : 0.65);
+              // Orbital wave velocity rocks the upright column gently and surges the floating ends more strongly.
+              const velWeight = isFloating
+                ? (0.45 + 0.65 * surfFrac) * (0.45 + 0.55 * depthFactor)
+                : 0.36 * depthFactor;
               const targetX = restX + vel.vx * velWeight;
               const targetY = restY + vel.vy * velWeight;
 
-              let fx = (targetX - cur.x) * 2.8;
-              let fy = (targetY - cur.y) * 2.8;
+              let fx = (targetX - cur.x) * 2.6;
+              let fy = (targetY - cur.y) * 2.6;
 
-              // Part floating fronds cleanly around cursor & creature wake disturbances.
+              // Part floating fronds smoothly around cursor & creature wake disturbances.
               for (const d of dists) {
                 const dx = cur.x - d.x;
                 const dy = cur.y - d.y;
@@ -489,12 +560,12 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
               cur.x += cur.vx * stepDt;
               cur.y += cur.vy * stepDt;
 
-              // Inextensible stipe tether + soft anti-bunching guard.
+              // Inextensible stipe tether + gentle anti-bunching guard.
               const dx = cur.x - prev.x;
               const dy = cur.y - prev.y;
               const len = Math.hypot(dx, dy);
-              const maxLen = cur.segLen * 1.08;
-              const minLen = cur.segLen * 0.45;
+              const maxLen = cur.segLen * 1.1;
+              const minLen = cur.segLen * (isFloating ? 0.48 : 0.35);
               if (len > maxLen) {
                 const k = maxLen / len;
                 cur.x = prev.x + dx * k;
@@ -508,7 +579,7 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
             }
           }
         },
-        draw(slots: RenderSlots, _t: number, weight: number, day: number, world: WaterWorld) {
+        draw(slots: RenderSlots, t: number, weight: number, day: number, world: WaterWorld) {
           if (weight < 0.003 || !strands.length) return;
           const utx = slots.understory;
           const ctx2d = slots.canopy;
@@ -516,7 +587,7 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
           ctx2d.save();
 
           // ── 1. UNDERSTORY PASS (rendered beneath swimming fauna) ─────────────────────────
-          // Seafloor shadows + 3 Beer-Lambert depth-tinted submerged tiers (deepest -> shallowest).
+          // Seafloor shadows + 3 Beer-Lambert depth-tinted upright submerged tiers (deepest -> shallowest).
           const shadowPath = new Path2D();
           const deepStipes = new Path2D();
           const deepBlades = new Path2D();
@@ -545,27 +616,37 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
               const ang = Math.atan2(ty, tx);
               const side = cur.bladeSide;
 
+              // Subtle continuous secondary blade sway on submerged fronds.
+              const flutter =
+                Math.sin(t * cur.bladeFreq + cur.bladePhase) * 0.1 +
+                Math.sin(t * (cur.bladeFreq * 0.53) + st.phase) * 0.05;
+              const bend = cur.bladeCurve + Math.sin(t * (cur.bladeFreq * 1.1) + cur.bladePhase + 1.1) * 0.14;
+              // Spiral azimuth shift around the upright submerged column so leaves radiate organically in 3D.
+              const spiralShift = i * 0.42 * side;
+              const a1 = ang + side * cur.bladeSweep + spiralShift * 0.25 + flutter;
+              const a2 = ang - side * (cur.bladeSweep * 0.85) - spiralShift * 0.2 - flutter * 0.8;
+
               if (cur.z >= 0.62) {
                 deepEnd = i;
-                drawKelpBlade(deepBlades, cur.x, cur.y, ang + side * cur.bladeSweep, cur.bladeLen * 0.88, cur.bladeWidth * 0.88, cur.bladeCurve);
-                drawKelpBlade(deepBlades, cur.x, cur.y, ang - side * (cur.bladeSweep * 0.86), cur.bladeLen * 0.72, cur.bladeWidth * 0.8, -cur.bladeCurve * 0.7);
+                drawKelpBlade(deepBlades, cur.x, cur.y, a1, cur.bladeLen * 0.9, cur.bladeWidth * 0.9, bend);
+                drawKelpBlade(deepBlades, cur.x, cur.y, a2, cur.bladeLen * 0.74, cur.bladeWidth * 0.82, -bend * 0.75);
               } else if (cur.z >= 0.34) {
                 if (midStart < 0) midStart = i - 1;
                 midEnd = i;
-                drawKelpBlade(midBlades, cur.x, cur.y, ang + side * cur.bladeSweep, cur.bladeLen * 0.96, cur.bladeWidth * 0.94, cur.bladeCurve);
-                drawKelpBlade(midBlades, cur.x, cur.y, ang - side * (cur.bladeSweep * 0.84), cur.bladeLen * 0.78, cur.bladeWidth * 0.86, -cur.bladeCurve * 0.8);
+                drawKelpBlade(midBlades, cur.x, cur.y, a1, cur.bladeLen * 0.98, cur.bladeWidth * 0.95, bend);
+                drawKelpBlade(midBlades, cur.x, cur.y, a2, cur.bladeLen * 0.8, cur.bladeWidth * 0.86, -bend * 0.8);
               } else {
                 if (highStart < 0) highStart = i - 1;
                 highEnd = i;
-                drawKelpBlade(highBlades, cur.x, cur.y, ang + side * cur.bladeSweep, cur.bladeLen, cur.bladeWidth * 0.96, cur.bladeCurve);
-                drawKelpBlade(highBlades, cur.x, cur.y, ang - side * (cur.bladeSweep * 0.82), cur.bladeLen * 0.82, cur.bladeWidth * 0.88, -cur.bladeCurve * 0.8);
+                drawKelpBlade(highBlades, cur.x, cur.y, a1, cur.bladeLen, cur.bladeWidth * 0.98, bend);
+                drawKelpBlade(highBlades, cur.x, cur.y, a2, cur.bladeLen * 0.84, cur.bladeWidth * 0.88, -bend * 0.8);
               }
 
-              if (cur.z < 0.72) {
+              if (cur.z < 0.74) {
                 const sh = world.shadowOffset(cur.x, cur.y, cur.z);
-                const sx = cur.x + sh.x * 0.78;
-                const sy = cur.y + sh.y * 0.78;
-                drawKelpBlade(shadowPath, sx, sy, ang + side * cur.bladeSweep, cur.bladeLen * 0.88, cur.bladeWidth * 0.84, cur.bladeCurve);
+                const sx = cur.x + sh.x * 0.76;
+                const sy = cur.y + sh.y * 0.76;
+                drawKelpBlade(shadowPath, sx, sy, a1, cur.bladeLen * 0.88, cur.bladeWidth * 0.84, bend);
               }
             }
 
@@ -583,9 +664,11 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
                 const sx = cur.x + sh.x * 0.82;
                 const sy = cur.y + sh.y * 0.82;
                 const side = cur.bladeSide;
-                drawKelpBlade(shadowPath, sx, sy, ang + side * cur.bladeSweep, cur.bladeLen * 0.95, cur.bladeWidth * 0.92, cur.bladeCurve);
+                const flutter = Math.sin(t * cur.bladeFreq + cur.bladePhase) * 0.1;
+                const bend = cur.bladeCurve + Math.sin(t * (cur.bladeFreq * 1.1) + cur.bladePhase + 1.1) * 0.14;
+                drawKelpBlade(shadowPath, sx, sy, ang + side * cur.bladeSweep + flutter, cur.bladeLen * 0.95, cur.bladeWidth * 0.92, bend);
                 if (cur.doubleBlade) {
-                  drawKelpBlade(shadowPath, sx, sy, ang - side * (cur.bladeSweep * 0.86), cur.bladeLen * 0.82, cur.bladeWidth * 0.84, -cur.bladeCurve * 0.8);
+                  drawKelpBlade(shadowPath, sx, sy, ang - side * (cur.bladeSweep * 0.86) - flutter * 0.8, cur.bladeLen * 0.82, cur.bladeWidth * 0.84, -bend * 0.8);
                 }
               }
             }
@@ -601,7 +684,7 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
 
           // Deepest submerged kelp stalks (dissolving into deep emerald water).
           const deepCol = world.tintForDepth(SUBMERGED_DEEP_RGB, 0.8);
-          utx.globalAlpha = weight * 0.72;
+          utx.globalAlpha = weight * 0.74;
           utx.strokeStyle = deepCol;
           utx.lineWidth = 2.5;
           utx.stroke(deepStipes);
@@ -617,7 +700,7 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
           utx.fillStyle = midCol;
           utx.fill(midBlades);
 
-          // Sub-surface climbing necks bridging seamlessly into the floating canopy.
+          // Sub-surface climbing crowns bridging seamlessly into the floating canopy.
           const highCol = world.tintForDepth(SUBMERGED_HIGH_RGB, 0.24);
           utx.globalAlpha = weight * 0.92;
           utx.strokeStyle = highCol;
@@ -654,36 +737,43 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
               const side = cur.bladeSide;
               const target = cur.apical ? apicalBlades : bladeBuckets[bucket];
 
-              const a1 = ang + side * cur.bladeSweep;
-              drawKelpBlade(target, cur.x, cur.y, a1, cur.bladeLen, cur.bladeWidth, cur.bladeCurve);
-              drawKelpBlade(rimShadow, cur.x + 2.4, cur.y + 3.4, a1, cur.bladeLen, cur.bladeWidth, cur.bladeCurve);
+              // Continuous secondary blade flutter & ribbon breathing on floating surface blades.
+              const flutter =
+                Math.sin(t * cur.bladeFreq + cur.bladePhase) * 0.12 +
+                Math.sin(t * (cur.bladeFreq * 0.51) + st.phase) * 0.06;
+              const bend = cur.bladeCurve + Math.sin(t * (cur.bladeFreq * 1.15) + cur.bladePhase + 1.1) * 0.16;
+
+              const a1 = ang + side * cur.bladeSweep + flutter;
+              drawKelpBlade(target, cur.x, cur.y, a1, cur.bladeLen, cur.bladeWidth, bend);
+              drawKelpBlade(rimShadow, cur.x + 2.4, cur.y + 3.4, a1, cur.bladeLen, cur.bladeWidth, bend);
               if (bucket === 2) {
-                drawKelpBlade(upperShadow, cur.x + 1.6, cur.y + 2.2, a1, cur.bladeLen, cur.bladeWidth, cur.bladeCurve);
+                drawKelpBlade(upperShadow, cur.x + 1.6, cur.y + 2.2, a1, cur.bladeLen, cur.bladeWidth, bend);
               }
               drawPneumatocyst(floatsPath, cur.x, cur.y, a1, cur.apical ? 1.4 : 1.75);
               if (!cur.apical && cur.bladeLen > 30) {
-                drawBladeMidrib(midribsPath, cur.x, cur.y, a1, cur.bladeLen, cur.bladeCurve);
+                drawBladeMidrib(midribsPath, cur.x, cur.y, a1, cur.bladeLen, bend);
               }
 
               if (cur.doubleBlade) {
                 const bx = prev.x + (cur.x - prev.x) * 0.54;
                 const by = prev.y + (cur.y - prev.y) * 0.54;
-                const a2 = ang - side * (cur.bladeSweep * 0.88);
+                const a2 = ang - side * (cur.bladeSweep * 0.88) - flutter * 0.85;
                 const l2 = cur.bladeLen * 0.84;
                 const w2 = cur.bladeWidth * 0.88;
-                drawKelpBlade(target, bx, by, a2, l2, w2, -cur.bladeCurve * 0.85);
-                drawKelpBlade(rimShadow, bx + 2.4, by + 3.4, a2, l2, w2, -cur.bladeCurve * 0.85);
+                drawKelpBlade(target, bx, by, a2, l2, w2, -bend * 0.85);
+                drawKelpBlade(rimShadow, bx + 2.4, by + 3.4, a2, l2, w2, -bend * 0.85);
                 if (bucket === 2) {
-                  drawKelpBlade(upperShadow, bx + 1.6, by + 2.2, a2, l2, w2, -cur.bladeCurve * 0.85);
+                  drawKelpBlade(upperShadow, bx + 1.6, by + 2.2, a2, l2, w2, -bend * 0.85);
                 }
                 drawPneumatocyst(floatsPath, bx, by, a2, 1.55);
               }
 
               // Tapered scimitar growing plume at the downstream apical tip.
               if (i === n - 1) {
-                drawKelpBlade(apicalBlades, cur.x, cur.y, ang + cur.bladeCurve * 0.4, cur.bladeLen * 1.08, cur.bladeWidth * 0.82, cur.bladeCurve * 0.6);
-                drawKelpBlade(apicalBlades, cur.x, cur.y, ang - side * 0.22, cur.bladeLen * 0.82, cur.bladeWidth * 0.72, -cur.bladeCurve * 0.5);
-                drawKelpBlade(rimShadow, cur.x + 2.2, cur.y + 3.0, ang + cur.bladeCurve * 0.4, cur.bladeLen * 1.08, cur.bladeWidth * 0.82, cur.bladeCurve * 0.6);
+                const tipAng = ang + bend * 0.45 + flutter * 0.7;
+                drawKelpBlade(apicalBlades, cur.x, cur.y, tipAng, cur.bladeLen * 1.08, cur.bladeWidth * 0.82, bend * 0.65);
+                drawKelpBlade(apicalBlades, cur.x, cur.y, ang - side * 0.24 - flutter * 0.6, cur.bladeLen * 0.82, cur.bladeWidth * 0.72, -bend * 0.5);
+                drawKelpBlade(rimShadow, cur.x + 2.2, cur.y + 3.0, tipAng, cur.bladeLen * 1.08, cur.bladeWidth * 0.82, bend * 0.65);
               }
             }
           }
@@ -709,7 +799,6 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
           ];
 
           for (let b = 0; b < 3; b++) {
-            // Subtle shadow separating top sunlit ribbons from deeper floating strands beneath them.
             if (b === 2) {
               ctx2d.globalAlpha = weight * (0.14 + 0.12 * day);
               ctx2d.fillStyle = 'rgb(16, 26, 12)';

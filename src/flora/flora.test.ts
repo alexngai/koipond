@@ -49,7 +49,7 @@ test('kelpForest anchors onto outcrop habitats, emits canopy habitats, and sways
   assert.equal(canopies.length, 2, 'emits one canopy habitat per outcrop anchor');
   assert.equal(canopies[0].kind, 'canopy');
   assert.ok(canopies[0].tags?.includes('kelp'));
-  assert.ok(canopies[0].x > 350 + 30, 'canopy habitat shifts downstream along prevailing swell direction');
+  assert.ok(canopies[0].x > 350 + 15, 'canopy habitat shifts gently downstream along prevailing swell direction');
   assert.ok(Math.abs(canopies[0].y - 300) < 10, 'canopy habitat aligns with horizontal swell');
 
   world.emitDisturbance({ x: 420, y: 305, z: 0.05, vx: 0, vy: 0, radius: 110, strength: 1, kind: 'pointer' });
