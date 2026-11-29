@@ -1,24 +1,68 @@
-// Koi Pond: a living water scene behind a page. A coral reef, a mountain stream, a koi pond or a
-// beach, by day or by night, with fish that swim away from the cursor, drawn in WebGL full window on
-// layers of its own.
+// Koi Pond: a living water scene behind a page. Curated biomes (reef, stream, pond, beach) or
+// custom developer-composed biomes via `defineBiome()` and `biomes.*.extend()`, by day or by night,
+// with fish that swim away from the cursor, drawn in WebGL + Canvas2D with zero dependencies.
 //
-//   import { createPond } from 'koipond-sim';
+//   import { createPond, biomes } from 'koipond-sim';
 //   const pond = createPond({ scene: 'beach' });
 //   pond?.setTime('night');
 //
-// One pond to a page at a time (its parts share some state). Nothing runs until createPond().
-import { startWater, NAMES, type Scene as Inner } from './water/scene';
+//   const lagoon = biomes.pond.extend({ id: 'lagoon', optics: { ... } });
+//   createPond({ biome: lagoon });
+import { FAUNA_SLOTS, RUNTIME_SLOTS, startRuntime } from './engine/runtime';
+import { biomes, BUILT_IN_SCENES, resolveBiome, type BuiltInScene } from './biomes/index';
+import type { BiomeSpec } from './biomes/types';
+import type { Time } from './engine/world';
 import { startFish } from './water/fish';
 import { quality } from './water/quality';
 
-export type Scene = 'reef' | 'stream' | 'pond' | 'beach';
-export type Time = 'day' | 'night';
-/** Every scene. */
-export const SCENES: readonly Scene[] = ['reef', 'stream', 'pond', 'beach'];
+export type Scene = BuiltInScene;
+export type { Time };
+/** Every built-in curated scene name. */
+export const SCENES: readonly Scene[] = BUILT_IN_SCENES;
+
+// Composable developer API exports (Phase 1).
+export { biomes, resolveBiome };
+export { defineBiome, mergeOptics } from './biomes/types';
+export type {
+  BiomeCreateContext,
+  BiomeInstance,
+  BiomeOverrides,
+  BiomeSpec,
+  BiomeSpecInput,
+  FaunaPreset,
+  RenderSlots,
+  Shared2DSlot,
+} from './biomes/types';
+export {
+  createWaterWorld,
+  defaultShadowOffset,
+  hexToRgb01,
+  sampleRamp,
+  tintByDepth,
+  DEFAULT_FAUNA_LOOK,
+  STILL_SURFACE,
+  ZERO_VELOCITY,
+} from './engine/world';
+export type {
+  CausticSpec,
+  DepthStop,
+  Disturbance,
+  Habitat,
+  HabitatKind,
+  RGB,
+  RGB01,
+  SurfaceSample,
+  Vec2,
+  VelocitySample,
+  WaterOptics,
+  WaterWorld,
+} from './engine/world';
 
 export type PondOptions = {
-  /** The scene it opens on: one at random unless given. */
+  /** A built-in curated scene name: one at random unless `scene` or `biome` is given. */
   scene?: Scene;
+  /** A custom or extended BiomeSpec (takes precedence over `scene`). */
+  biome?: BiomeSpec;
   /** 'day' unless given. */
   time?: Time;
   /** Whether it has fish: true unless given. */
@@ -40,35 +84,29 @@ export type PondOptions = {
 export type Pond = {
   /** The element its layers are in: class "koipond", with data-scene and data-time. */
   readonly element: HTMLElement;
+  /** Active built-in scene name (or biome id for custom biomes). */
   readonly scene: Scene;
+  /** Active BiomeSpec. */
+  readonly biome: BiomeSpec;
   readonly time: Time;
-  /** Crossfades to another scene. */
+  /** Crossfades to a built-in scene by name. */
   setScene(scene: Scene): void;
+  /** Crossfades to any built-in, extended, or custom BiomeSpec. */
+  setBiome(biome: BiomeSpec): void;
   /** Eases into day or night. */
   setTime(time: Time): void;
-  /** Lays every scene out afresh, at random, with new fish. */
+  /** Lays the active biome out afresh, at random, with new fauna. */
   reroll(): void;
   /** Stops it, and takes its layers off the page. */
   destroy(): void;
 };
 
-// Its layers, bottom to top: the floor, the fish's shadows and the fish, the beach's crab, then the
-// stream's leaves, the pond's lilies, the surface, the stream's bubbles, the beach's and the reef's
-// particles (and their foam, fused), and the beach's gulls. `fish`: the fish's own.
-const LAYERS = ['water=0', 'fish-shadows', 'boids', 'shore', 'leaves', 'lilies', 'water=1', 'bubbles', 'spray', 'fused', 'goo', 'reef-spray', 'reef-fused', 'reef-goo', 'sky'];
-const FISH = ['fish-shadows', 'boids'];
 // Its styles, as weak as can be (:where()) so a page's own win: the layers fill the window, the fish
 // a touch see-through, and everything dips out while a reroll lays it out afresh.
 const CSS = `:where(.koipond){position:fixed;inset:0;pointer-events:none;transition:opacity .25s}
 :where(.koipond.koipond-rerolling){opacity:0}
 :where(.koipond>canvas){position:absolute;inset:0;width:100%;height:100%}
 :where(.koipond-fish){opacity:.9}`;
-
-const inner = (s: string | undefined): Inner => {
-  const n = (s === 'reef' ? 'ocean' : s) as Inner;
-  return NAMES.includes(n) ? n : NAMES[Math.floor(Math.random() * NAMES.length)];
-};
-const outer = (s: Inner): Scene => (s === 'ocean' ? 'reef' : s);
 
 /** Puts a pond on the page, or does nothing and returns null where there's no WebGL. */
 export function createPond(options: PondOptions = {}): Pond | null {
@@ -77,12 +115,11 @@ export function createPond(options: PondOptions = {}): Pond | null {
   root.className = 'koipond';
   root.setAttribute('aria-hidden', 'true');
   root.style.zIndex = String(options.zIndex ?? -1);
-  for (const layer of LAYERS) {
-    if (!fish && FISH.includes(layer)) continue;
+  for (const slot of RUNTIME_SLOTS) {
+    if (!fish && FAUNA_SLOTS.has(slot)) continue;
     const canvas = document.createElement('canvas');
-    const [name, value = ''] = layer.split('=');
-    canvas.setAttribute(`data-${name}`, value);
-    if (FISH.includes(layer)) canvas.className = 'koipond-fish';
+    canvas.setAttribute('data-slot', slot);
+    if (FAUNA_SLOTS.has(slot)) canvas.className = 'koipond-fish';
     root.append(canvas);
   }
   if (!document.getElementById('koipond-style')) {
@@ -95,28 +132,40 @@ export function createPond(options: PondOptions = {}): Pond | null {
 
   const stop = new AbortController();
   quality.start(options.quality ?? null, stop.signal);
-  const water = startWater({ scene: inner(options.scene), time: options.time === 'night' ? 'night' : 'day', root, signal: stop.signal, flow: options.flow });
-  if (!water) {
+  const initialBiome = options.biome ?? resolveBiome(options.scene);
+  const runtime = startRuntime({
+    biome: initialBiome,
+    time: options.time === 'night' ? 'night' : 'day',
+    root,
+    signal: stop.signal,
+    flow: options.flow,
+  });
+  if (!runtime) {
     stop.abort();
     root.remove();
     return null;
   }
-  if (fish) startFish(root, stop.signal);
+  if (fish) startFish(root, stop.signal, runtime.bridge);
   return {
     element: root,
     get scene() {
-      return outer(water.scene);
+      return runtime.biome.id as Scene;
+    },
+    get biome() {
+      return runtime.biome;
     },
     get time() {
-      return water.time;
+      return runtime.time;
     },
-    setScene: (scene) => water.setScene(inner(scene)),
-    setTime: (time) => water.setTime(time === 'night' ? 'night' : 'day'),
-    reroll: () => water.reroll(),
+    setScene: (scene) => runtime.setBiome(resolveBiome(scene)),
+    setBiome: (biome) => runtime.setBiome(biome),
+    setTime: (time) => runtime.setTime(time),
+    reroll: () => runtime.reroll(),
     destroy() {
       stop.abort();
       // Their GPU memory back now, not whenever the canvases are collected.
-      for (const canvas of root.querySelectorAll('canvas')) (canvas.getContext('webgl') as WebGLRenderingContext | null)?.getExtension('WEBGL_lose_context')?.loseContext();
+      for (const canvas of root.querySelectorAll('canvas'))
+        (canvas.getContext('webgl') as WebGLRenderingContext | null)?.getExtension('WEBGL_lose_context')?.loseContext();
       root.remove();
     },
   };

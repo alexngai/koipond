@@ -39,7 +39,7 @@
     "build": "tsc && vite build",
     "build:pages": "tsc && vite build --mode pages",
     "preview": "vite preview",
-    "test": "node --test src/time.test.ts",
+    "test": "node --test src/time.test.ts src/engine/world.test.ts",
     "zip": "npm run build && mkdir -p release && cd dist && zip -qr ../release/koi-pond-simulator-$(node -p \"require('../public/manifest.json').version\").zip . && echo release/koi-pond-simulator-$(node -p \"require('../public/manifest.json').version\").zip",
     "store": "npm run build && python3 store/render.py",
     "build:lib": "vite build --mode lib && tsc -p tsconfig.lib.json",

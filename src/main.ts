@@ -1,9 +1,8 @@
 // The new tab page: the water and its fish, a clock and a search box over them, and a settings
 // dialog behind the gear, and a button beside it that rerolls the random layout.
 import './style.css';
-import { NAMES, type Scene, type Time } from './water/scene';
-import { createPond } from './index';
-import { load, save, valid, type Settings } from './settings';
+import { createPond, type Time } from './index';
+import { load, save, valid, STORED_SCENES, type Settings, type StoredScene } from './settings';
 import { timeAt } from './time';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
@@ -14,12 +13,12 @@ let settings = await load();
 const query = new URLSearchParams(location.search);
 const flag = (name: string) => (query.has(name) ? query.get(name) !== '0' : undefined);
 settings = { ...settings, ...valid({ scene: query.get('scene'), time: query.get('time'), clock: flag('clock'), search: flag('search') }) };
-const pick = (): Scene => (settings.scene === 'random' ? NAMES[Math.floor(Math.random() * NAMES.length)] : settings.scene);
+const pick = (): StoredScene => (settings.scene === 'random' ? STORED_SCENES[Math.floor(Math.random() * STORED_SCENES.length)] : settings.scene);
 const timeNow = (): Time => (settings.time === 'auto' ? timeAt(settings.dayFrom, settings.nightFrom) : settings.time);
 
 // The water, in the page's own order (under the clock and the buttons): the settings name the reef
 // by its shader, the ocean. ?quality=N holds its detail; ?flow draws the stream's current.
-const pub = (s: Scene) => (s === 'ocean' ? 'reef' : s);
+const pub = (s: StoredScene) => (s === 'ocean' ? 'reef' : s);
 let time = timeNow();
 const water = createPond({ scene: pub(pick()), time, zIndex: 'auto', quality: query.has('quality') ? Number(query.get('quality')) : undefined, flow: query.has('flow') });
 

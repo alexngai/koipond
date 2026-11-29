@@ -5,9 +5,13 @@
 // is one (water.current). Everything swims away from the cursor. A
 // still frame for reduced motion. On the [data-boids] canvas in `root` (index.ts makes it), from
 // startFish() (after startWater()), till `signal` aborts.
-import { water } from './stream';
+import type { FaunaBridge } from '../engine/runtime';
+import { DEFAULT_FAUNA_LOOK, type WaterWorld } from '../engine/world';
 import { quality } from './quality';
 import { stage } from './stage';
+
+// Active biome's WaterWorld for the school currently being updated/drawn.
+let activeWorld: WaterWorld | null = null;
 
 type V = { x: number; y: number };
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
@@ -146,7 +150,8 @@ class Fish {
     const away = this.wade ? this.keepToSea() : null;
     // Steer. While it rests (holding station in a current) the school's pull on it mostly
     // lets up, so it can settle rather than being dragged about (see settle()).
-    const k = (dt / (0.001 * this.size)) * (1 - 0.9 * this.hold * water.current.strength);
+    const flowStrength = activeWorld?.flowMeta.strength ?? 0;
+    const k = (dt / (0.001 * this.size)) * (1 - 0.9 * this.hold * flowStrength);
     this.v = { x: this.v.x + this.acc.x * k, y: this.v.y + this.acc.y * k };
     if (away) {
       // Turning (keeping its speed: a fish that brakes barely turns, see move()), the harder the
@@ -165,7 +170,7 @@ class Fish {
     // the end of a rest) it swings round from the way it's facing, rather than slowing through a
     // stop and setting off the other way: a fish that barely moves barely turns (see move()), so
     // it would sit there, seemingly frozen, till it had come round.
-    const floor = this.cruise * this.speed * (1 - this.hold * water.current.strength);
+    const floor = this.cruise * this.speed * (1 - this.hold * flowStrength);
     const now_m = mag(this.v);
     if (now_m < floor) {
       const from = this.heading;
@@ -185,7 +190,7 @@ class Fish {
   // px (it doesn't wrap round: across the screen might be the beach). Returns which way to turn and
   // how urgently (0-1), or null if it needn't.
   keepToSea() {
-    if (!water.depth) return null;
+    if (!activeWorld) return null;
     const speed = mag(this.v);
     const dir = speed > 1e-3 ? mul(this.v, 1 / speed) : this.heading;
     const look = (3 * this.speed) / this.angMomentum;
@@ -222,7 +227,7 @@ class Fish {
     const [w, h, round] = [stage.w, stage.h, 150];
     const [dx, dy] = [Math.min(x, w - x), Math.min(y, h - y)];
     const edge = (dx < round && dy < round ? round - Math.hypot(round - dx, round - dy) : Math.min(dx, dy)) / 30;
-    const d = water.depth!(x, y);
+    const d = activeWorld ? activeWorld.depth(x, y) : 6;
     const k = Math.max(1 - Math.abs(d - edge), 0); // a smooth minimum, over 1 m
     return Math.min(d, edge) - 0.25 * k * k;
   }
@@ -234,7 +239,7 @@ class Fish {
   settle(now: number) {
     const holding = Math.sin(now / 4000 + this.x / 1250 + this.y / 1650 + HOLD_PHASE) > 0;
     this.hold += ((holding && !this.alarmed ? 1 : 0) - this.hold) * 0.05;
-    this.v = mul(this.v, 1 - 0.9 * this.hold * water.current.strength);
+    this.v = mul(this.v, 1 - 0.9 * this.hold * (activeWorld?.flowMeta.strength ?? 0));
   }
 
   // drift: how far the water carries things this step (px; none outside the stream).
@@ -248,8 +253,11 @@ class Fish {
     // It turns to face the way it swims; but barely moving through the water, it barely turns
     // (so it doesn't swing round after every tiny nudge), and in a current it settles nose
     // upstream.
+    const flowMeta = activeWorld?.flowMeta;
     const grip = Math.min(1, mag(swim) / (0.3 * this.speed * PACE));
-    const face = add(mul(norm(swim), grip), mul(water.current.downstream, -(1 - grip) * water.current.strength));
+    const face = flowMeta
+      ? add(mul(norm(swim), grip), mul(flowMeta.downstream, -(1 - grip) * flowMeta.strength))
+      : mul(norm(swim), grip);
     if (mag(face) > 1e-3) {
       let to = norm(lerp(this.heading, norm(face), this.angMomentum * PACE * Math.max(grip, 0.3)));
       // A long fish swims round in a circle no tighter than `turn` body lengths, rather than folding
@@ -272,7 +280,7 @@ class Fish {
     this.y += this.heading.y * m + drift.y;
     // In the beach scene the shore is a wall too, should it ever get that close (chased, say): it
     // can't swim into water too shallow to swim in, but slides along it.
-    if (this.wade && water.depth && this.deep(this.x, this.y) < 0.3 && this.deep(this.x, this.y) < this.deep(from.x, from.y)) {
+    if (this.wade && activeWorld && this.deep(this.x, this.y) < 0.3 && this.deep(this.x, this.y) < this.deep(from.x, from.y)) {
       const e = 6;
       const deeper = norm({ x: this.deep(from.x + e, from.y) - this.deep(from.x - e, from.y), y: this.deep(from.x, from.y + e) - this.deep(from.x, from.y - e) });
       const step = sub(this, from);
@@ -301,7 +309,8 @@ class Fish {
   // keeps beating against the stream, at about its cruising beat and quicker the brisker the stream,
   // even in the slack water behind a boulder (where it barely swims through the water at all).
   beat(now: number) {
-    const holding = this.hold * water.current.strength * 0.7 * water.current.brisk;
+    const flowMeta = activeWorld?.flowMeta;
+    const holding = flowMeta ? this.hold * flowMeta.strength * 0.7 * flowMeta.brisk : 0;
     const pace = Math.max(0.4, (this.effort * this.speed) / (this.tuned || this.speed), holding);
     if (this.lastNow) this.clock += (now - this.lastNow) * pace;
     this.lastNow = now;
@@ -490,7 +499,8 @@ class Salmon extends Fish {
   }
 
   settle(now: number) {
-    if (!water.current.strength) return;
+    const flowMeta = activeWorld?.flowMeta;
+    if (!activeWorld || !flowMeta?.strength) return;
     // Resting a little under half the time, on a rhythm nearby salmon share (only gently tied to
     // where it is, so its own swimming hardly speeds or stalls its rhythm).
     const resting = Math.sin(now / 5000 + this.x / 1500 + this.y / 1900 + HOLD_PHASE) > 0.15 && !this.alarmed;
@@ -498,22 +508,23 @@ class Salmon extends Fish {
     // Edge away from any boulder it's over, and find the slack water behind the nearest one ahead.
     let lee: V | null = null;
     let best = 320;
-    for (const r of water.current.rocks) {
+    for (const r of activeWorld.habitats) {
+      if (r.kind !== 'lee') continue;
       const d = dist(this, r);
       if (d < r.r + 30) this.v = add(this.v, mul(norm(sub(this, r)), 0.25 * (1 - d / (r.r + 30)) * this.speed));
-      const spot = add(r, mul(water.current.downstream, 1.6 * r.r));
+      const spot = add(r, mul(flowMeta.downstream, 1.6 * r.r));
       // Only boulders ahead of it, or nearly alongside: it doesn't turn back to rest.
-      const ahead = -dot(sub(spot, this), water.current.downstream);
+      const ahead = -dot(sub(spot, this), flowMeta.downstream);
       if (dist(this, spot) < best && ahead > -40) {
         best = dist(this, spot);
         lee = spot;
       }
     }
     // Pushing upstream, or easing into that slack water (slowing as it arrives) and staying.
-    const upstream = mul(water.current.downstream, -0.8 * this.speed);
+    const upstream = mul(flowMeta.downstream, -0.8 * this.speed);
     const toLee = lee && sub(lee, this);
     const stay = toLee ? mul(norm(toLee), Math.min(this.speed, 0.02 * mag(toLee))) : mul(this.v, 0.1);
-    this.v = lerp(this.v, lerp(upstream, stay, this.hold), 0.08 * water.current.strength);
+    this.v = lerp(this.v, lerp(upstream, stay, this.hold), 0.08 * flowMeta.strength);
   }
 
   // Swimming the way a big fish does (see Fish.swimWave()).
@@ -804,19 +815,19 @@ class Damsel extends Fish {
   }
 }
 
-export function startFish(root: HTMLElement, signal: AbortSignal) {
-  const canvas = root.querySelector<HTMLCanvasElement>('[data-boids]');
+export function startFish(root: HTMLElement, signal: AbortSignal, bridge: FaunaBridge) {
+  const canvas = root.querySelector<HTMLCanvasElement>('[data-slot="mid"]') ?? root.querySelector<HTMLCanvasElement>('[data-boids]');
   const ctx = canvas?.getContext('2d');
   // Their shadows on the floor, cast the way the foam's are but shorter (they swim lower): drawn as
   // silhouettes at half the resolution off the page (`shapes`), each where its shadow falls, then
   // blurred onto a canvas of their own beneath them. Where a canvas can't blur (Safari), at a fifth
   // of it, stretched to soften them.
-  const shadows = root.querySelector<HTMLCanvasElement>('[data-fish-shadows]');
+  const shadows = root.querySelector<HTMLCanvasElement>('[data-slot="shadows"]') ?? root.querySelector<HTMLCanvasElement>('[data-fish-shadows]');
   const stx = shadows?.getContext('2d');
   const shapes = document.createElement('canvas');
   const htx = shapes.getContext('2d');
   const blurs = !!stx && 'filter' in stx;
-  const SHADOW = { scale: blurs ? 0.5 : 0.2, x: 30, y: 42, blur: 3, alpha: 0.45 }; // CSS px
+  const SHADOW = { scale: blurs ? 0.5 : 0.2, blur: 3, alpha: 0.45 }; // CSS px
   if (canvas && ctx && shadows && stx && htx) {
     let w = 0;
     let h = 0;
@@ -824,80 +835,82 @@ export function startFish(root: HTMLElement, signal: AbortSignal) {
       const dpr = stage.dpr(quality.now.fish); // less where frames come slowly (quality.ts)
       w = stage.w;
       h = stage.h;
-      canvas.width = w * dpr;
-      canvas.height = h * dpr;
+      canvas.width = Math.max(1, Math.round(w * dpr));
+      canvas.height = Math.max(1, Math.round(h * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      shadows.width = shapes.width = Math.ceil(w * SHADOW.scale);
-      shadows.height = shapes.height = Math.ceil(h * SHADOW.scale);
+      shadows.width = shapes.width = Math.max(1, Math.ceil(w * SHADOW.scale));
+      shadows.height = shapes.height = Math.max(1, Math.ceil(h * SHADOW.scale));
       htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
     };
     resize();
     window.addEventListener('resize', resize, { signal });
     quality.onChange(resize);
 
-    // Fewer fish on small screens, same density as the original on a laptop.
-    // (All made again, in new places and patterns, when the water is rerolled: water.generation.)
-    const [reef, run, pond, sea, residents]: Fish[][] = [[], [], [], [], []];
-    // The reef's residents, about its coral (water.colonies, from scene.ts): a cloud of damselfish
-    // over each big colony on screen, all of one kind (blue chromis, green chromis or yellow damsels).
-    let residentsFor: unknown = null;
-    const settleIn = () => {
-      residents.length = 0;
-      residentsFor = water.colonies;
-      const colonies = water.colonies ?? [];
-      const kinds = [[60, 150, 255], [70, 215, 205], [255, 210, 60]];
-      for (const c of colonies) {
-        if (c.r < 70 || c.x < -c.r / 2 || c.x > w + c.r / 2 || c.y < -c.r / 2 || c.y > h + c.r / 2) continue;
-        const [r, g, b] = kinds[Math.floor(rand(0, kinds.length))];
-        for (let i = 0; i < Math.round(rand(10, 16)); i++) {
-          const k = rand(0.85, 1.15);
-          residents.push(new Damsel(c, `rgb(${[r, g, b].map((v) => Math.min(255, Math.round(v * k))).join()})`));
-        }
-      }
-      for (const f of residents) f.initSegments();
-    };
-    // The beach scene's: the reef's fish and its sharks again, in water deep enough for them (sharks
-    // keeping out past the break), placed once the waves' seabed is known (water.depth).
-    let seaFor: unknown = null;
-    const stock = () => {
-      sea.length = 0;
-      seaFor = water.depth;
-      const wet = (wade: number) => {
-        for (let k = 0; k < 200; k++) {
-          const p = { x: rand(40, w - 40), y: rand(40, h - 40) };
-          if (water.depth!(p.x, p.y) > wade + 1.5) return p;
-        }
-        return null;
-      };
-      const count = Math.round(Math.min(60, Math.max(20, (w * h) / 18000)));
-      for (let i = 0; i < count + 2; i++) {
-        const wade = i < count ? 0.8 : 3;
-        const p = wet(wade);
-        if (!p) continue;
-        const f = i < count ? new Fish(p.x, p.y) : new Predator(p.x, p.y);
-        f.wade = wade;
-        f.initSegments();
-        sea.push(f);
-      }
-    };
-    const populate = () => {
-      for (const school of [reef, run, pond]) school.length = 0;
-      seaFor = null;
-      residentsFor = null;
-      const count = Math.round(Math.min(80, Math.max(25, (w * h) / 14000)));
-      for (let i = 0; i < count; i++) reef.push(new Fish(rand(0, w), rand(0, h)));
-      reef.push(new Predator(rand(0, w), rand(0, h)), new Predator(rand(0, w), rand(0, h)));
-      // The stream's salmon: a few big fish, about 14 on a laptop.
-      for (let i = 0; i < Math.round(Math.min(16, Math.max(6, (w * h) / 90000))); i++) run.push(new Salmon(rand(0, w), rand(0, h)));
-      // The pond's koi: about 10 on a laptop.
-      for (let i = 0; i < Math.round(Math.min(12, Math.max(5, (w * h) / 130000))); i++) pond.push(new Koi(rand(0, w), rand(0, h)));
-      for (const f of [...reef, ...run, ...pond]) f.initSegments();
-    };
-    let generation = NaN; // so they're made on the first frame with a size to make them in (frame())
+    // Per-live-biome schools keyed by runtime entry key, so any number of curated or custom biomes
+    // can crossfade and reroll cleanly without global state.
+    type BiomeSchools = { groups: Fish[][]; residents?: Fish[]; main?: Fish[] };
+    const byKey = new Map<number, BiomeSchools>();
 
-    let pointer: V | null = null;
-    window.addEventListener('pointermove', (e) => (pointer = { x: e.clientX / stage.zoom, y: e.clientY / stage.zoom }), { passive: true, signal });
-    document.addEventListener('pointerleave', () => (pointer = null), { signal });
+    const spawnFor = (preset: string | undefined, world: WaterWorld): BiomeSchools => {
+      if (!preset || preset === 'none') return { groups: [] };
+      if (preset === 'reef') {
+        const residents: Fish[] = [];
+        const kinds = [
+          [60, 150, 255],
+          [70, 215, 205],
+          [255, 210, 60],
+        ];
+        for (const c of world.habitats) {
+          if (c.kind !== 'shelter') continue;
+          if (c.r < 70 || c.x < -c.r / 2 || c.x > w + c.r / 2 || c.y < -c.r / 2 || c.y > h + c.r / 2) continue;
+          const [r, g, b] = kinds[Math.floor(rand(0, kinds.length))];
+          for (let i = 0; i < Math.round(rand(10, 16)); i++) {
+            const k = rand(0.85, 1.15);
+            residents.push(new Damsel(c, `rgb(${[r, g, b].map((v) => Math.min(255, Math.round(v * k))).join()})`));
+          }
+        }
+        const main: Fish[] = [];
+        const count = Math.round(Math.min(80, Math.max(25, (w * h) / 14000)));
+        for (let i = 0; i < count; i++) main.push(new Fish(rand(0, w), rand(0, h)));
+        main.push(new Predator(rand(0, w), rand(0, h)), new Predator(rand(0, w), rand(0, h)));
+        for (const f of [...residents, ...main]) f.initSegments();
+        return { groups: [residents, main], residents, main };
+      }
+      if (preset === 'stream') {
+        const run: Fish[] = [];
+        for (let i = 0; i < Math.round(Math.min(16, Math.max(6, (w * h) / 90000))); i++) run.push(new Salmon(rand(0, w), rand(0, h)));
+        for (const f of run) f.initSegments();
+        return { groups: [run], main: run };
+      }
+      if (preset === 'pond') {
+        const pond: Fish[] = [];
+        for (let i = 0; i < Math.round(Math.min(12, Math.max(5, (w * h) / 130000))); i++) pond.push(new Koi(rand(0, w), rand(0, h)));
+        for (const f of pond) f.initSegments();
+        return { groups: [pond], main: pond };
+      }
+      if (preset === 'beach') {
+        const sea: Fish[] = [];
+        const wet = (wade: number) => {
+          for (let k = 0; k < 200; k++) {
+            const p = { x: rand(40, w - 40), y: rand(40, h - 40) };
+            if (world.depth(p.x, p.y) > wade + 1.5) return p;
+          }
+          return null;
+        };
+        const count = Math.round(Math.min(60, Math.max(20, (w * h) / 18000)));
+        for (let i = 0; i < count + 2; i++) {
+          const wade = i < count ? 0.8 : 3;
+          const p = wet(wade);
+          if (!p) continue;
+          const f = i < count ? new Fish(p.x, p.y) : new Predator(p.x, p.y);
+          f.wade = wade;
+          f.initSegments();
+          sea.push(f);
+        }
+        return { groups: [sea], main: sea };
+      }
+      return { groups: [] };
+    };
 
     // Fish move a fixed step at a time (as in the original): 60 a second, whatever the frame rate.
     const STEP = 1000 / 60; // ms
@@ -907,63 +920,72 @@ export function startFish(root: HTMLElement, signal: AbortSignal) {
       const dt = Math.min((now - last) / 1000, 0.05 * steps) / steps; // s a step; no jump after the tab was hidden
       last = now;
       if (!w || !h) return; // a window with no size yet (a hidden frame): nothing to draw on (drawImage() would throw, and stop them for good)
-      // The reef fish in the ocean, the salmon in the stream, the koi in the pond: each school only
-      // swims (and shows, fading) while its scene does.
-      const reefWeight = Math.max(0, 1 - water.stream - water.pond - water.beach);
-      const schools: [Fish[], number][] = [
-        [residents, reefWeight],
-        [reef, reefWeight],
-        [run, water.stream],
-        [pond, water.pond],
-        [sea, water.beach],
-      ];
-      if (water.beach >= 0.003 && water.depth && seaFor !== water.depth) stock();
-      if (reefWeight >= 0.003 && water.colonies && residentsFor !== water.colonies) settleIn();
-      // The residents watch the reef's sharks (which only ever hunt the schooling fish: they never see
-      // the residents) and the cursor.
-      sharks = reef.filter((f) => f.type === 'predator');
+
+      const live = bridge.live;
+      const liveKeys = new Set(live.map((e) => e.key));
+      for (const key of byKey.keys()) {
+        if (!liveKeys.has(key)) byKey.delete(key);
+      }
+
+      const pointer = bridge.pointer;
       cursor = pointer;
       step = dt || 1 / 60;
-      if (water.generation !== generation) {
-        generation = water.generation;
-        populate();
-      }
+      const day = bridge.day;
+
       ctx.clearRect(0, 0, w, h);
       htx.clearRect(0, 0, w, h);
-      const day = water.day;
-      for (const [school, weight] of schools) {
-        if (weight < 0.003) continue;
-        if (school === pond) setLook(day ? 1 : 0.75, day ? 1 : 0.55);
-        else setLook(day && school !== run ? 1.8 : 1, 1);
-        for (let k = steps - 1; k >= 0; k--) {
-          const t = now - k * STEP;
+
+      let glintAlpha = 0;
+      let totalWeight = 0;
+
+      for (const entry of live) {
+        if (entry.weight < 0.003) continue;
+        let bundle = byKey.get(entry.key);
+        if (!bundle) {
+          bundle = spawnFor(entry.spec.faunaPreset, entry.world);
+          byKey.set(entry.key, bundle);
+        }
+        const world = entry.world;
+        activeWorld = world;
+        sharks = (bundle.main ?? []).filter((f) => f.type === 'predator');
+
+        const lookCfg = (world.optics.faunaLook ?? DEFAULT_FAUNA_LOOK)[day ? 'day' : 'night'];
+        setLook(lookCfg.vivid, lookCfg.light);
+        glintAlpha += lookCfg.glintAlpha * entry.weight;
+        totalWeight += entry.weight;
+
+        const flowStrength = world.flowMeta.strength;
+        const usesLift = entry.spec.faunaPreset === 'beach';
+
+        for (const school of bundle.groups) {
+          if (!school.length) continue;
+          for (let k = steps - 1; k >= 0; k--) {
+            const t = now - k * STEP;
+            const ts = t / 1000;
+            for (let i = school.length - 1; i >= 0; i--) {
+              school[i].think(school, i, pointer, dt, t);
+              const vel = flowStrength > 0 ? world.velocity(school[i].x, school[i].y, 0.3, ts) : { vx: 0, vy: 0 };
+              school[i].move(w, h, t, { x: (vel.vx * flowStrength) / 60, y: (vel.vy * flowStrength) / 60 }); // px/s to px per (60 Hz) step
+            }
+          }
+          ctx.globalAlpha = htx.globalAlpha = entry.weight;
+          const nowSec = now / 1000;
           for (let i = school.length - 1; i >= 0; i--) {
-            school[i].think(school, i, pointer, dt, t);
-            const [dx, dy] = water.current.at?.(school[i].x, school[i].y) ?? [0, 0];
-            school[i].move(w, h, t, { x: dx / 60, y: dy / 60 }); // px/s to px per (60 Hz) step
+            const f = school[i];
+            const shape = f.shape;
+            if (usesLift) f.shape = shape.map((p) => ({ x: p.x, y: p.y + world.surface(p.x, p.y, nowSec).elevation }));
+            f.draw(ctx);
+            const off = world.shadowOffset(f.x, f.y, 0);
+            htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, off.x * SHADOW.scale, off.y * SHADOW.scale);
+            glowing = false;
+            f.draw(htx);
+            glowing = true;
+            f.shape = shape;
           }
         }
-        ctx.globalAlpha = htx.globalAlpha = weight;
-        for (let i = school.length - 1; i >= 0; i--) {
-          const f = school[i];
-          // In the beach scene, seen through the waves: each part of it lifted up the screen by the
-          // water over it, as the seabed is, so it shifts, and bends, as the swell passes over.
-          const lift = school === sea ? water.lift : undefined;
-          const shape = f.shape;
-          if (lift) f.shape = shape.map((p) => ({ x: p.x, y: p.y + lift(p.x, p.y) }));
-          f.draw(ctx);
-          // Its shadow: as far off as SHADOW in deep water (and in the reef and the pond, which have
-          // no depth to speak of), nearer in the stream's and the beach's shallows, where it swims
-          // nearer the bed: a quarter as far on the stream's shallowest (bed 0-1), and on the beach
-          // from a quarter on the sand up to all of it in 6 m of water (it runs out to 7 or 8 m).
-          const near = school === run && water.bed ? 0.25 + 0.75 * water.bed(f.x, f.y) : school === sea && water.depth ? Math.min(1, 0.25 + 0.125 * Math.max(0, water.depth(f.x, f.y))) : 1;
-          htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, SHADOW.x * near * SHADOW.scale, SHADOW.y * near * SHADOW.scale);
-          glowing = false;
-          f.draw(htx);
-          glowing = true;
-          f.shape = shape;
-        }
       }
+      activeWorld = null;
+
       ctx.globalAlpha = htx.globalAlpha = 1;
       htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
       // The shadows: the silhouettes, blurred, all one colour.
@@ -975,12 +997,11 @@ export function startFish(root: HTMLElement, signal: AbortSignal) {
       stx.fillStyle = `rgba(0, 0, 0, ${SHADOW.alpha})`;
       stx.fillRect(0, 0, shadows.width, shadows.height);
       stx.globalCompositeOperation = 'source-over';
-      // The caustics falling on them (scene.ts's glints), painted only where there's a fish: fainter
-      // on the richer and the dimmer fish (tone()), as when their colour was a filter over the glints too.
-      if (water.glints) {
+      // The caustics falling on them (runtime's parameterized glints), painted only where there's a fish.
+      if (bridge.glints) {
         ctx.globalCompositeOperation = 'source-atop';
-        ctx.globalAlpha = 1 - (day ? 0.5 * (reefWeight + water.beach) : 0.6 * water.pond);
-        ctx.drawImage(water.glints, 0, 0, w, h);
+        ctx.globalAlpha = totalWeight > 0 ? glintAlpha / totalWeight : 1;
+        ctx.drawImage(bridge.glints, 0, 0, w, h);
         ctx.globalAlpha = 1;
         ctx.globalCompositeOperation = 'source-over';
       }

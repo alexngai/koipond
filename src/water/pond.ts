@@ -59,8 +59,7 @@ function flower(r: number): Flower {
   return { dx: rand(-0.3, 0.3), dy: rand(-0.3, 0.3), r, petals, inner, middle, outer, heart };
 }
 
-export function lilies(canvas: HTMLCanvasElement, cell: number) {
-  const ctx = canvas.getContext('2d')!;
+export function createLilies(cell: number) {
   const W = Math.max(stage.sw, stage.w);
   const H = Math.max(stage.sh, stage.h);
   const all: Lily[] = [];
@@ -86,25 +85,11 @@ export function lilies(canvas: HTMLCanvasElement, cell: number) {
 
   let drops: Drop[] = [];
   let [then, due] = [0, 0]; // the last frame's time; drops owed
-  let dpr = 1;
-  let shown = false;
   const colour = ([h, s, l]: [number, number, number], day: number, keep = 0.35) => `hsl(${h} ${s * (0.6 + 0.4 * day)}% ${l * (keep + (1 - keep) * day)}%)`;
   return {
-    resize() {
-      dpr = stage.dpr(2);
-      canvas.width = stage.w * dpr;
-      canvas.height = stage.h * dpr;
-      shown = true;
-    },
-    // t: seconds; weight: how much the pond is showing (0-1).
-    draw(t: number, weight: number, day: number) {
-      if (shown) {
-        ctx.setTransform(1, 0, 0, 1, 0, 0);
-        ctx.clearRect(0, 0, canvas.width, canvas.height);
-      }
-      shown = weight >= 0.003;
-      canvas.style.visibility = shown ? '' : 'hidden'; // hidden, an idle canvas costs nothing
-      if (!shown) return;
+    draw(ctx: CanvasRenderingContext2D, dpr: number, t: number, weight: number, day: number) {
+      if (weight < 0.003) return;
+      ctx.save();
       // About one drop a second for every 50,000 CSS px² of window. One landing on a pad makes no ring.
       const [w, h] = [stage.w, stage.h];
       due += (Math.min(Math.max(t - then, 0), 0.1) * w * h) / 50000;
@@ -171,6 +156,33 @@ export function lilies(canvas: HTMLCanvasElement, cell: number) {
         ctx.lineTo(d.x + ox * (high + 0.4), d.y + oy * (high + 0.4));
       }
       ctx.stroke();
+      ctx.restore();
+    },
+  };
+}
+
+export function lilies(canvas: HTMLCanvasElement, cell: number) {
+  const ctx = canvas.getContext('2d')!;
+  const inner = createLilies(cell);
+  let dpr = 1;
+  let shown = false;
+  return {
+    resize() {
+      dpr = stage.dpr(2);
+      canvas.width = stage.w * dpr;
+      canvas.height = stage.h * dpr;
+      shown = true;
+    },
+    // t: seconds; weight: how much the pond is showing (0-1).
+    draw(t: number, weight: number, day: number) {
+      if (shown) {
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+      }
+      shown = weight >= 0.003;
+      canvas.style.visibility = shown ? '' : 'hidden'; // hidden, an idle canvas costs nothing
+      if (!shown) return;
+      inner.draw(ctx, dpr, t, weight, day);
     },
   };
 }
