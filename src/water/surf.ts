@@ -26,7 +26,7 @@
 // - How it breaks depends on the slope it breaks on (the Iribarren number): a steep bar or reef face
 //   throws a plunging lip, a gentle slope spills.
 // All of it for three wave sizes, so each wave in a set can blend between them.
-import { stage } from './stage';
+import { stage } from './stage.ts';
 const TAU = Math.PI * 2;
 const G = 9.81;
 export const WORLD_H = 260; // m of sea from the top of the screen to the bottom, on a laptop's (900 CSS px tall)

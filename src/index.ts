@@ -64,6 +64,21 @@ export type {
   WaterWorld,
 } from './engine/world';
 
+// Composable Benthos API (Phase 3).
+export { benthos, composeBenthos, benthosBed, BENTHOS_MAX_LIFT } from './benthos/index';
+export type {
+  BenthicFeature,
+  BenthicStamp,
+  BenthosPlaceContext,
+  BenthosSpot,
+  BrainCoralOptions,
+  ComposedBenthos,
+  RockOutcropsOptions,
+  ShelfCoralOptions,
+  StaghornCoralOptions,
+  TableCoralOptions,
+} from './benthos/index';
+
 // Composable Fauna API (Phase 2).
 export { species } from './fauna/species';
 export { rigs } from './fauna/rigs/index';

@@ -1,5 +1,6 @@
-// Curated Reef biome: parameterized water.glsl with USE_SURF + USE_BENTHOS, shelf coral albedo
-// and heightmap (reef.ts), wave refraction (surf.ts), and surface flecks/goo (beach.ts).
+// Curated Reef biome: parameterized water.glsl with USE_SURF + USE_BENTHOS, composable benthos
+// stamps (defaulting to shelf coral, extensible with brain/staghorn/table coral or rocks),
+// wave refraction (surf.ts), and surface flecks/goo (beach.ts).
 import PRELUDE from '../water/prelude.glsl?raw';
 import SURF_GLSL from '../water/surf.glsl?raw';
 import WATER from '../engine/water.glsl?raw';
@@ -16,8 +17,9 @@ import {
   type Target,
 } from '../engine/gl';
 import { createWaterWorld, type Habitat } from '../engine/world';
+import { BENTHOS_MAX_LIFT, benthos, benthosBed, composeBenthos } from '../benthos/index';
 import { species } from '../fauna/species';
-import { TALLEST, drawReef, drawReefHeight, placeReef, placeReefSwell, reefBed } from '../water/reef';
+import { placeReefSwell } from '../water/reef';
 import { buildSurf, packSurf, surfAt, worldH, type SurfGrid } from '../water/surf';
 import { createSpray } from '../water/beach';
 import { stage } from '../water/stage';
@@ -39,7 +41,7 @@ export const REEF_OPTICS = {
   absorption: [0.6, 0.88, 1.0] as const,
   caustics: {
     scale: 3.2,
-    width: [0.02475, 0.045] as const, // 0.55 * 0.045 .. 0.045 (prelude.glsl caustics())
+    width: [0.02475, 0.045] as const,
     speed: 0.675,
     offset: [17, 17] as const,
     dayColor: [0.4, 0.75, 0.85] as const,
@@ -61,11 +63,11 @@ const REEF_RAMP_TRANSITIONS = {
   hi: [0.35, 0.7, 1.0] as const,
 };
 
-function createReefBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstance {
+export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstance {
   const heading = Math.random() * Math.PI * 2;
   const dir: [number, number] = [Math.cos(heading), Math.sin(heading)];
   const seed: [number, number] = [Math.random() * 100, Math.random() * 100];
-  const reef = placeReef(CELL);
+  const composed = composeBenthos(spec.benthos, CELL);
   const swell = placeReefSwell(dir);
 
   const frag = PRELUDE + '\n#define USE_SURF\n#define USE_BENTHOS\n' + SURF_GLSL + WATER;
@@ -110,8 +112,7 @@ function createReefBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstanc
       if (!grid) return { vx: 0, vy: 0, curl: 0 };
       const k = worldH() / stage.h;
       const a = surfAt(grid, swell, x * k, y * k, t);
-      // Orbital surge under swell: forward under crests, back in troughs, attenuated with depth z.
-      const amp = (14 * a.H * Math.cos(a.th)) * (1 - 0.55 * z);
+      const amp = 14 * a.H * Math.cos(a.th) * (1 - 0.55 * z);
       return { vx: a.dirX * amp, vy: a.dirY * amp, curl: 0 };
     },
     surface: (x, y, t) => {
@@ -124,13 +125,7 @@ function createReefBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstanc
 
   const resize = (slots: RenderSlots) => {
     flecks.resize();
-    habitats = reef.colonies.map((c) => ({
-      kind: 'shelter' as const,
-      x: c.x,
-      y: stage.h - c.y,
-      r: c.r,
-      tags: ['coral', 'shelf'],
-    }));
+    habitats = composed.getHabitats(stage.h);
 
     const need: [number, number] = [
       Math.ceil(Math.max(stage.sw, stage.w) / QUARTER) * QUARTER,
@@ -141,10 +136,10 @@ function createReefBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstanc
       floorGl.activeTexture(floorGl.TEXTURE2);
       sizeTarget(floorGl, benthosTex, area[0], area[1]);
       floorGl.pixelStorei(floorGl.UNPACK_FLIP_Y_WEBGL, true);
-      floorGl.texImage2D(floorGl.TEXTURE_2D, 0, floorGl.RGBA, floorGl.RGBA, floorGl.UNSIGNED_BYTE, drawReef(reef, area[0], area[1]));
+      floorGl.texImage2D(floorGl.TEXTURE_2D, 0, floorGl.RGBA, floorGl.RGBA, floorGl.UNSIGNED_BYTE, composed.renderAlbedo(area[0], area[1]));
       floorGl.pixelStorei(floorGl.UNPACK_FLIP_Y_WEBGL, false);
 
-      const hCanvas = drawReefHeight(reef, area[0], area[1]);
+      const hCanvas = composed.renderHeight(area[0], area[1]);
       heights = { data: hCanvas.getContext('2d')!.getImageData(0, 0, area[0], area[1]).data, w: area[0], h: area[1] };
 
       floorGl.activeTexture(floorGl.TEXTURE6);
@@ -158,7 +153,7 @@ function createReefBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstanc
     const key = `${stage.w}x${stage.h}`;
     if (heights && (gridKey !== key || !grid)) {
       gridKey = key;
-      grid = buildSurf(swell, stage.w, stage.h, reefBed(heights.data, heights.w, heights.h));
+      grid = buildSurf(swell, stage.w, stage.h, benthosBed(heights.data, heights.w, heights.h));
       const packed = packSurf(grid);
       uploadSurfTexture(slots.floor.gl, floorSurfTex, 7, grid, slots.floor.half, slots.floor.halfLinear, packed);
       uploadSurfTexture(slots.surface.gl, surfSurfTex, 7, grid, slots.surface.half, slots.surface.halfLinear, packed);
@@ -187,7 +182,7 @@ function createReefBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstanc
     gl.uniform2f(u.u_res, canvas.width, canvas.height);
     gl.uniform2f(u.u_dir, dir[0], dir[1]);
     gl.uniform2f(u.u_seed, seed[0], seed[1]);
-    gl.uniform1f(u.u_tallest, TALLEST);
+    gl.uniform1f(u.u_tallest, BENTHOS_MAX_LIFT);
     setOpticsUniforms(gl, u, spec.optics, spec.rampTransitions);
 
     if (layer === 0) {
@@ -237,6 +232,7 @@ export const reefBiome = defineBiome({
   optics: REEF_OPTICS,
   depthMode: 'directional',
   rampTransitions: REEF_RAMP_TRANSITIONS,
+  benthos: [benthos.shelfCoral()],
   fauna: [
     {
       species: species.damsel,
@@ -253,5 +249,5 @@ export const reefBiome = defineBiome({
     { species: species.reefFish, mode: 'school', density: { divisor: 14000, min: 25, max: 80 } },
     { species: species.reefShark, mode: 'solitary', count: 2 },
   ],
-  create: createReefBiome,
+  create: createSurfBenthosBiome,
 });

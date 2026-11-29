@@ -1,6 +1,7 @@
 // Declarative biome specification and runtime lifecycle contracts.
 import type { GLContext, GlintPassInput } from '../engine/gl';
 import type { WaterOptics, WaterWorld } from '../engine/world';
+import type { BenthicStamp } from '../benthos/types';
 import type { FaunaSpawnSpec } from '../fauna/types';
 import type { blobs } from '../water/goo';
 
@@ -56,6 +57,8 @@ export interface BiomeSpecInput {
     lo: readonly [number, number, number];
     hi: readonly [number, number, number];
   };
+  /** Declarative list of seafloor benthic stamps (coral structures, rock outcrops, etc.). */
+  benthos?: readonly BenthicStamp[];
   /** Declarative list of fauna schools, residents, solitary cruisers, and timed visitors. */
   fauna?: readonly FaunaSpawnSpec[];
   /**
@@ -70,11 +73,13 @@ export interface BiomeOverrides {
   optics?: Partial<WaterOptics> & { caustics?: Partial<WaterOptics['caustics']> };
   depthMode?: 'directional' | 'noise';
   rampTransitions?: BiomeSpecInput['rampTransitions'];
+  benthos?: readonly BenthicStamp[];
   fauna?: readonly FaunaSpawnSpec[];
   create?: BiomeSpecInput['create'];
 }
 
 export interface BiomeSpec extends BiomeSpecInput {
+  readonly benthos: readonly BenthicStamp[];
   readonly fauna: readonly FaunaSpawnSpec[];
   create: (ctx: BiomeCreateContext, spec: BiomeSpec) => BiomeInstance;
   extend(overrides: BiomeOverrides): BiomeSpec;
@@ -99,6 +104,7 @@ export function setDefaultBiomeFactory(fn: (ctx: BiomeCreateContext, spec: Biome
 
 /** Creates an extensible BiomeSpec with `.extend(overrides)` support. */
 export function defineBiome(input: BiomeSpecInput): BiomeSpec {
+  const benthos = input.benthos ?? [];
   const fauna = input.fauna ?? [];
   const create: BiomeSpec['create'] = (ctx, spec) => {
     if (input.create) return input.create(ctx, spec);
@@ -107,6 +113,7 @@ export function defineBiome(input: BiomeSpecInput): BiomeSpec {
   };
   const spec: BiomeSpec = {
     ...input,
+    benthos,
     fauna,
     create,
     extend(overrides: BiomeOverrides): BiomeSpec {
@@ -115,6 +122,7 @@ export function defineBiome(input: BiomeSpecInput): BiomeSpec {
         optics: mergeOptics(input.optics, overrides.optics),
         depthMode: overrides.depthMode ?? input.depthMode,
         rampTransitions: overrides.rampTransitions ?? input.rampTransitions,
+        benthos: overrides.benthos ?? benthos,
         fauna: overrides.fauna ?? fauna,
         create: overrides.create ?? input.create,
       });
