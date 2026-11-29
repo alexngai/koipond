@@ -54,20 +54,21 @@ npm install koipond-sim
 ```ts
 import { createPond, SCENES } from 'koipond-sim';
 
-const pond = createPond({ scene: 'reef', time: 'night' }); // null where there's no WebGL
-pond?.setScene('beach'); // crossfades to it
-pond?.setTime('day'); // eases into it
-pond?.reroll(); // a new random layout, with new fish
-pond?.destroy(); // stops it and takes it off the page
+const pond = createPond({ scene: 'kelp-forest', time: 'day' }); // null where there's no WebGL
+pond?.setScene('pelagic'); // crossfades to a built-in scene
+pond?.setTime('night');    // eases into it
+pond?.reroll();            // a new random layout, with new fauna
+pond?.destroy();           // stops it and takes its layers off the page
 ```
 
 It needs a browser (a bundler, or a `<script type="module">`); importing it on a server is fine,
 creating a pond there is not. Options, all optional:
 
-- `scene`: `'reef'`, `'stream'`, `'pond'` or `'beach'` (`SCENES` lists them). One at random unless
-  given.
+- `scene`: `'reef'`, `'stream'`, `'pond'`, `'beach'`, `'kelp-forest'` or `'pelagic'` (`SCENES` lists
+  them). One at random unless `scene` or `biome` is given.
+- `biome`: a custom or extended `BiomeSpec` (takes precedence over `scene`).
 - `time`: `'day'` (unless given) or `'night'`.
-- `fish`: `false` for the water alone.
+- `fish`: `false` for the water and flora alone.
 - `quality`: `0` (all of it) to `4`, to hold its detail. Unless given, it steps down by itself where
   frames come slowly (a big screen, a slow machine) and back up when there's room, remembering where
   it settled for the screen.
@@ -82,36 +83,53 @@ styles, weak enough that a page's win: the layers are in `pond.element` (class `
 `.koipond-fish { opacity: 0.6 }` behind text). On a phone the scene is laid out as on a bigger screen
 and drawn smaller. One pond to a page at a time.
 
-### To do: composing your own
+### Composing custom biomes
 
-For now (0.x) the four scenes are presets: each its own water, extras and fish, laid out at random.
-What composing them would take, easiest first:
+Every built-in biome can be extended with `.extend()`, or you can build a brand-new ecosystem from
+scratch with `defineBiome()`, `benthos`, `flora`, `species`, `defineSpecies()`, `rigs`, `patterns`,
+and `behaviors`:
 
-- [ ] **`seed`**, to lay a pond out the same way again: the 57 calls to `Math.random()` in `src/water/`
-      drawing on one seeded generator instead.
-- [ ] **Your choice of fish in any water** (`fish: [{ kind: 'koi', count: 8 }]`). Each school is tied
-      to its scene now (`fish.ts`'s `frame()`: the reef's school fades with the reef, the salmon with
-      the stream, …); instead a list per pond, each kind still getting what it needs from the water:
-      the salmon a current to hold station in (`water.current`), the beach's fish its depth, to keep off the sand
-      (`water.depth`), the damselfish the reef's coral (`water.colonies`).
-- [x] **The current as part of the water**, not of the stream scene: `water.current` (strength,
-      direction, speed, flow at a point, the boulders it parts round), which every fish swims in;
-      each water says how much it has (`CURRENTS` in `scene.ts`; only the stream's, for now).
-- [ ] **Your choice of extras** (`extras: ['lilies', 'rain', 'leaves', 'gulls']`): the 2D layers
-      (`pond.ts`, the leaves and bubbles in `stream.ts`, `shore.ts`) drawn over any water, each fading
-      with its own weight rather than its scene's.
-- [ ] **Mixing waters** (a pond's floor under the reef's swell): the hard one. Each scene's water is
-      one shader, floor and surface, so a new mix is new GLSL; short of that, some of each shader
-      (palette, depth, size of the swell) could be options.
+```ts
+import { createPond, biomes, benthos, flora, species } from 'koipond-sim';
+
+const mixedReef = biomes.reef.extend({
+  id: 'mixed-reef',
+  benthos: [
+    benthos.shelfCoral({ density: 0.55 }),
+    benthos.staghornCoral({ density: 1.2 }),
+    benthos.brainCoral({ density: 1.2 }),
+    benthos.tableCoral({ density: 1.0 }),
+    benthos.rockOutcrops({ density: 0.6 }),
+  ],
+  flora: [
+    flora.seagrass({ density: 0.8 }),
+    flora.kelpForest({ anchorOn: 'outcrop', tension: 0.22 }),
+  ],
+  fauna: [
+    ...biomes.reef.fauna,
+    { species: species.mantaRay, mode: 'solitary', count: 2 },
+    { species: species.humpbackWhale, mode: 'visitor', count: 1, every: [60, 120] },
+  ],
+});
+
+createPond({ biome: mixedReef });
+```
+
+See [**docs/api.md**](docs/api.md) for the complete developer reference covering `WaterWorld`,
+custom `BenthicStamp`s, dynamic `FloraSpec`s, all 12 built-in species, `rigs` (`spine`, `winged`,
+`fluke`), `patterns`, `behaviors`, and performance tuning.
 
 ## Developing
 
 ```sh
 npm install
-npm run dev     # the page on its own at http://localhost:5173/newtab.html (settings in localStorage)
-npm test        # the day/night timing
+npm run dev     # Vite dev server:
+                #   http://localhost:5173/newtab.html   (extension page, settings in localStorage)
+                #   http://localhost:5173/preview.html  (interactive composability playground)
+                #   http://localhost:5173/              (wallpaper)
+npm test        # unit tests for time, engine/world, fauna, benthos & flora
 npm run build   # type-checks, then builds the extension into dist/
-npm run build:pages  # ... or the wallpaper into pages/ (at http://localhost:5173/ in dev)
+npm run build:pages  # ... or the wallpaper into pages/
 npm run build:lib    # ... or the package into lib/ (its types in lib/types/); `npm install` and
                      # `npm publish` run it too
 npm run zip     # builds, then packs dist/ into release/koi-pond-simulator-<version>.zip for the store
@@ -141,26 +159,31 @@ provenance. To release:
 
 ## Layout
 
-- `src/index.ts`: the package: `createPond()`, which makes the water's layers and starts the water
-  and fish on them. The pages below use it too.
-- `newtab.html`: the page: the clock, search box, reroll button, gear and settings dialog.
-- `src/main.ts`: starts it all (the pond, over it the rest) and wires up the settings.
-- `index.html`, `src/wallpaper.ts`: the wallpaper: the same water and fish with nothing over them,
-  set up by its address. `vite.config.ts` builds it on its own with `--mode pages`, and
-  `.github/workflows/pages.yml` deploys it to GitHub Pages.
-- `src/settings.ts`, `src/time.ts`: the settings and their storage; day or night by the clock.
-- `src/water/`: the scenes. `scene.ts` runs the WebGL water (`*.glsl`, one shader per scene,
-  crossfaded), `fish.ts` the schools of fish, and `stream.ts`, `reef.ts`, `pond.ts` each scene's
-  extras (the stream's boulders, leaves and bubbles, the reef's coral, the pond's lilies and rain).
-  The reef and the beach ride a surf model (`surf.ts`, `surf.glsl`): a seabed and the swell crossing
-  it, worked out once per layout, that both shade their water from and `beach.ts` rides its
-  particles on; `shore.ts` has the beach's crab and gulls, and `glints.glsl` the caustics painted
-  onto the fish. `newtab.html?scene=beach&flow` draws the beach's surf model instead.
-- `public/manifest.json`: the extension's manifest (Manifest V3), copied into `dist/` as is. Its
-  `version` names the zip; raise it for each store upload.
-- `store/`: what the Chrome Web Store needs: the listing and privacy answers (`listing.md`), a
-  privacy policy, screenshots, the promo tile, the icon's source (`icon.svg`) and `render.py`, which
-  renders them.
+- `src/index.ts`: the package entry point (`createPond()` + composable biome, benthos, flora, and
+  fauna APIs). `newtab.html`, `index.html`, and `preview.html` all build on it.
+- `src/engine/`: shared `WaterWorld` spatial contract (`world.ts`), O(1) lazy multi-layer runtime
+  (`runtime.ts`), WebGL helpers & parameterized water/glint shaders (`gl.ts`, `water.glsl`,
+  `glints.glsl`).
+- `src/biomes/`: `defineBiome()` / `.extend()` (`types.ts`), default parameterized water renderer
+  (`defaultWater.ts`), and curated biomes (`pond.ts`, `reef.ts`, `stream.ts`, `beach.ts`,
+  `kelpForest.ts`, `pelagic.ts`).
+- `src/benthos/`: shared benthic occupancy composer (`composer.ts`) and flat-vector coral & rock
+  stamps (`coral.ts`, `rock.ts`).
+- `src/flora/`: dynamic swaying flora layers — 3D multi-strand giant kelp (`kelp.ts`), seagrass
+  meadows (`seagrass.ts`), and pond lilies (`lilies.ts`).
+- `src/fauna/`: depth-sorted fauna simulation & renderer (`engine.ts`), body rigs (`rigs/spine.ts`,
+  `rigs/winged.ts`, `rigs/fluke.ts`), procedural surface patterns (`patterns.ts`), steering
+  behaviors (`behaviors.ts`), and built-in species (`species.ts`).
+- `src/water/`: specialized simulation primitives (surf eikonal solver `surf.ts`/`surf.glsl`, goo
+  foam `goo.ts`, stream advection `stream.ts`, beach spray/shore `beach.ts`/`shore.ts`, adaptive
+  quality governor `quality.ts`, and viewport stage `stage.ts`).
+- `docs/api.md`: full developer composability API reference.
+- `newtab.html`, `src/main.ts`, `src/settings.ts`, `src/time.ts`: Chrome extension new-tab UI and
+  synced settings.
+- `index.html`, `src/wallpaper.ts`: standalone full-screen wallpaper deployed to GitHub Pages.
+- `preview.html`: interactive dev playground for testing biomes and live kelp tuning.
+- `public/manifest.json`: Chrome extension manifest (Manifest V3), copied into `dist/` as is.
+- `store/`: Chrome Web Store listing, privacy policy, icons, and screenshot renderer.
 
 ## License
 
