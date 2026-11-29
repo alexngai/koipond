@@ -57,26 +57,46 @@ export function createColorGrader(): ColorGrader {
     return t;
   };
 
+  const deepCache = new Map<string, string>();
+  let lastOptics: WaterWorld['optics'] | null = null;
+  let lastDayBucket = -1;
+
   return {
     setLook(v: number, l: number) {
       if (v === vivid && l === light) return;
       vivid = v;
       light = l;
       cache.clear();
+      deepCache.clear();
     },
     tone,
     grade(css: string, z: number, world: WaterWorld): string {
       const base = tone(css);
       if (z <= 0.42) return base;
+      const dayBucket = Math.round(world.day * 20);
+      if (world.optics !== lastOptics || dayBucket !== lastDayBucket) {
+        deepCache.clear();
+        lastOptics = world.optics;
+        lastDayBucket = dayBucket;
+      }
       // Smoothly blend into Beer-Lambert water absorption as creatures dive deep (0.42 -> 1.0).
       const deepFactor = clamp((z - 0.42) / 0.58, 0, 1);
+      const zBucket = Math.round(deepFactor * 24);
+      const key = `${base}|${zBucket}`;
+      const hit = deepCache.get(key);
+      if (hit !== undefined) return hit;
+
+      const qFactor = zBucket / 24;
       const [r, g, b, a] = parseRgba(base);
-      const tinted = world.tintForDepth([r, g, b] as RGB, deepFactor * 0.92);
+      const tinted = world.tintForDepth([r, g, b] as RGB, qFactor * 0.92);
       const [tr, tg, tb] = parseRgba(tinted);
-      const mr = Math.round(r + (tr - r) * deepFactor);
-      const mg = Math.round(g + (tg - g) * deepFactor);
-      const mb = Math.round(b + (tb - b) * deepFactor);
-      return a < 1 ? `rgba(${mr},${mg},${mb},${a})` : `rgb(${mr},${mg},${mb})`;
+      const mr = Math.round(r + (tr - r) * qFactor);
+      const mg = Math.round(g + (tg - g) * qFactor);
+      const mb = Math.round(b + (tb - b) * qFactor);
+      const out = a < 1 ? `rgba(${mr},${mg},${mb},${a})` : `rgb(${mr},${mg},${mb})`;
+      if (deepCache.size >= 512) deepCache.clear();
+      deepCache.set(key, out);
+      return out;
     },
   };
 }

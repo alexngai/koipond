@@ -488,8 +488,13 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
             nodes[0].x = st.hx;
             nodes[0].y = st.hy;
 
-            const baseFlow = prevailingFlow(world, st.hx, st.hy, t);
-            const baseFlowAng = Math.atan2(baseFlow.dy, baseFlow.dx);
+            const midNode = nodes[Math.min(n - 1, st.surface ? st.surfaceIdx + 2 : n >> 1)];
+            const strandFlow = prevailingFlow(world, midNode.x, midNode.y, t);
+            const flowAng = Math.atan2(strandFlow.dy, strandFlow.dx);
+            const curStr = strandFlow.strength;
+            const swellSurge = Math.cos(strandFlow.swellPhase);
+            const crestBase = Math.max(0, swellSurge) * (0.04 + 0.14 * tension);
+            const strandVel = world.velocity(midNode.x, midNode.y, 0.1, t);
 
             // Continuous slow buoyant Lissajous sway (keeps kelp breathing lazily even between swells).
             const swayAmp = 7.5 * (1.15 - 0.45 * tension);
@@ -505,12 +510,6 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
               const cur = nodes[i];
               const frac = i / (n - 1);
               const depthFactor = 1 - 0.62 * cur.z;
-
-              const vel = world.velocity(cur.x, cur.y, cur.z, t);
-              const localFlow = prevailingFlow(world, cur.x, cur.y, t);
-              const flowAng =
-                world.flowMeta.strength > 0.05 ? baseFlowAng : Math.atan2(localFlow.dy, localFlow.dx);
-              const curStr = localFlow.strength;
 
               let segAng: number;
               let surfFrac = 0;
@@ -531,7 +530,7 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
                 // Relaxed natural arc & S-curve across the surface; passing crests and higher tension
                 // progressively curve the distal ends toward the current.
                 const naturalCurve = st.crownAngle + st.bow * surfFrac + Math.sin(surfFrac * Math.PI) * st.sCurve * 0.65;
-                const crestPull = Math.max(0, Math.cos(localFlow.swellPhase)) * (0.04 + 0.14 * tension) * surfFrac;
+                const crestPull = crestBase * surfFrac;
                 const endPull = Math.min(
                   0.94,
                   (0.04 + 0.56 * surfFrac * surfFrac) * (curStr * (0.45 + 1.15 * tension) + tension * tension * 0.45) +
@@ -545,7 +544,6 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
               const px = -sy;
               const py = sx;
 
-              const swellSurge = Math.cos(localFlow.swellPhase);
               const stretch = isFloating
                 ? baseStretch + 0.09 * swellSurge * (0.3 + 0.7 * surfFrac)
                 : 0.78 + 0.07 * swellSurge * depthFactor;
@@ -559,12 +557,14 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
               const restX = prev.x + sx * cur.segLen * stretch + px * latOffset * 0.32 + baseSwayX * ambientScale * 0.4;
               const restY = prev.y + sy * cur.segLen * stretch + py * latOffset * 0.32 + baseSwayY * ambientScale * 0.4;
 
-              // Orbital swell velocity rocks the upright column gently and moves the loose floating canopy smoothly.
-              const velWeight = isFloating
-                ? (0.38 + 0.62 * surfFrac) * (0.45 + 0.55 * depthFactor) * (0.72 + 0.48 * tension)
-                : 0.32 * depthFactor;
-              const targetX = restX + vel.vx * velWeight;
-              const targetY = restY + vel.vy * velWeight;
+              // Orbital swell velocity attenuated cleanly by node depth z.
+              const velDepthAtten = (1 - 0.55 * cur.z) / 0.945;
+              const velWeight =
+                (isFloating
+                  ? (0.38 + 0.62 * surfFrac) * (0.45 + 0.55 * depthFactor) * (0.72 + 0.48 * tension)
+                  : 0.32 * depthFactor) * velDepthAtten;
+              const targetX = restX + strandVel.vx * velWeight;
+              const targetY = restY + strandVel.vy * velWeight;
 
               let fx = (targetX - cur.x) * springK;
               let fy = (targetY - cur.y) * springK;

@@ -333,24 +333,41 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
 
   let w = 0;
   let h = 0;
-  let deepWasShown = true;
+  let fishDpr = 1;
+  let deepWasShown = false;
+  let deepAllocated = false;
+  let deepIdleFrames = 0;
+  const DEEP_IDLE_SHRINK_FRAMES = 120; // ~2 s at 60 fps
+
+  const ensureDeepCanvas = () => {
+    if (deepAllocated) return;
+    deepCanvas.width = Math.max(1, Math.round(w * fishDpr));
+    deepCanvas.height = Math.max(1, Math.round(h * fishDpr));
+    dtx.setTransform(fishDpr, 0, 0, fishDpr, 0, 0);
+    deepAllocated = true;
+    deepIdleFrames = 0;
+  };
+
+  deepCanvas.width = 1;
+  deepCanvas.height = 1;
+  deepCanvas.style.visibility = 'hidden';
 
   const resize = () => {
-    const dpr = stage.dpr(quality.now.fish);
+    fishDpr = stage.dpr(quality.now.fish);
     w = stage.w;
     h = stage.h;
-    for (const [c, x] of [
-      [midCanvas, mtx],
-      [deepCanvas, dtx],
-    ] as const) {
-      c.width = Math.max(1, Math.round(w * dpr));
-      c.height = Math.max(1, Math.round(h * dpr));
-      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    midCanvas.width = Math.max(1, Math.round(w * fishDpr));
+    midCanvas.height = Math.max(1, Math.round(h * fishDpr));
+    mtx.setTransform(fishDpr, 0, 0, fishDpr, 0, 0);
+    if (deepAllocated) {
+      deepCanvas.width = Math.max(1, Math.round(w * fishDpr));
+      deepCanvas.height = Math.max(1, Math.round(h * fishDpr));
+      dtx.setTransform(fishDpr, 0, 0, fishDpr, 0, 0);
+      deepWasShown = true;
     }
     shadows.width = shapes.width = Math.max(1, Math.ceil(w * SHADOW.scale));
     shadows.height = shapes.height = Math.max(1, Math.ceil(h * SHADOW.scale));
     htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
-    deepWasShown = true;
   };
   resize();
   window.addEventListener('resize', resize, { signal });
@@ -376,7 +393,7 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
     const dayVal = bridge.dayValue;
 
     mtx.clearRect(0, 0, w, h);
-    if (deepWasShown) dtx.clearRect(0, 0, w, h);
+    if (deepWasShown && deepAllocated) dtx.clearRect(0, 0, w, h);
     htx.clearRect(0, 0, w, h);
 
     let deepUsed = false;
@@ -443,10 +460,15 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
         ? (p: Vec2) => ({ x: p.x, y: p.y + world.surface(p.x, p.y, nowSec).elevation })
         : undefined;
 
-      mtx.globalAlpha = dtx.globalAlpha = htx.globalAlpha = entry.weight;
+      mtx.globalAlpha = htx.globalAlpha = entry.weight;
+      if (deepAllocated) dtx.globalAlpha = entry.weight;
       for (const c of ordered) {
         const isDeep = c.z >= DEEP_SPLIT_Z;
-        if (isDeep) deepUsed = true;
+        if (isDeep) {
+          if (!deepAllocated) ensureDeepCanvas();
+          dtx.globalAlpha = entry.weight;
+          deepUsed = true;
+        }
         const targetCtx = isDeep ? dtx : mtx;
         const colorFn = (css: string) => grader.grade(css, c.z, world);
         c.species.rig.draw({
@@ -497,11 +519,20 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
       }
     }
 
-    mtx.globalAlpha = dtx.globalAlpha = htx.globalAlpha = 1;
+    mtx.globalAlpha = htx.globalAlpha = 1;
+    if (deepAllocated) dtx.globalAlpha = 1;
     htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
 
     deepCanvas.style.visibility = deepUsed ? '' : 'hidden';
     deepWasShown = deepUsed;
+    if (deepUsed) {
+      deepIdleFrames = 0;
+    } else if (deepAllocated && ++deepIdleFrames >= DEEP_IDLE_SHRINK_FRAMES) {
+      deepCanvas.width = 1;
+      deepCanvas.height = 1;
+      deepAllocated = false;
+      deepIdleFrames = 0;
+    }
 
     // Blurred shadow pass.
     stx.clearRect(0, 0, shadows.width, shadows.height);

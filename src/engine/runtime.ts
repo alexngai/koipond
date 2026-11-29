@@ -64,7 +64,9 @@ export function startRuntime(opts: RuntimeOptions) {
   const canopyCtx = canopyCanvas.getContext('2d')!;
   const particlesCtx = particlesCanvas.getContext('2d')!;
   const skyCtx = skyCanvas.getContext('2d')!;
-  const gooPipe: GooPipeline | null = blobs(gooCanvas);
+  let gooPipe: GooPipeline | null = null;
+  let gooInitAttempted = false;
+  let gooAllocated = false;
   const glintsRenderer = createGlintsRenderer();
 
   let activeSpec = opts.biome;
@@ -80,17 +82,78 @@ export function startRuntime(opts: RuntimeOptions) {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const disturbances: Disturbance[] = [];
 
+  const IDLE_SHRINK_FRAMES = 60; // ~2 s at 30 fps before releasing an unused slot's backing store
   const used = { understory: false, canopy: false, particles: false, goo: false, sky: false };
-  const wasShown = { understory: true, canopy: true, particles: true, goo: true, sky: true };
+  const wasShown = { understory: false, canopy: false, particles: false, goo: false, sky: false };
+  const allocated2D = { understory: false, canopy: false, particles: false, sky: false };
+  const idleFrames = { understory: 0, canopy: 0, particles: 0, goo: 0, sky: 0 };
+
+  const slotMap2D: Record<Shared2DSlot, { canvas: HTMLCanvasElement; ctx: CanvasRenderingContext2D }> = {
+    understory: { canvas: understoryCanvas, ctx: understoryCtx },
+    canopy: { canvas: canopyCanvas, ctx: canopyCtx },
+    particles: { canvas: particlesCanvas, ctx: particlesCtx },
+    sky: { canvas: skyCanvas, ctx: skyCtx },
+  };
+
+  const size2D = (slot: Shared2DSlot) => {
+    const { canvas, ctx } = slotMap2D[slot];
+    const cw = Math.max(1, Math.round(stage.w * dpr2d));
+    const ch = Math.max(1, Math.round(stage.h * dpr2d));
+    if (canvas.width !== cw || canvas.height !== ch) {
+      canvas.width = cw;
+      canvas.height = ch;
+    }
+    ctx.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
+    allocated2D[slot] = true;
+    idleFrames[slot] = 0;
+  };
+
+  const ensure2D = (slot: Shared2DSlot): CanvasRenderingContext2D => {
+    if (!allocated2D[slot]) size2D(slot);
+    return slotMap2D[slot].ctx;
+  };
+
+  const ensureGoo = (): GooPipeline | null => {
+    if (!gooInitAttempted) {
+      gooInitAttempted = true;
+      gooPipe = blobs(gooCanvas);
+    }
+    if (gooPipe && !gooAllocated) {
+      gooPipe.resize(stage.w, stage.h, dpr2d);
+      gooAllocated = true;
+      idleFrames.goo = 0;
+    }
+    return gooPipe;
+  };
+
+  // Start all shared optional canvases at 1x1 until an active biome actually draws to them.
+  for (const slot of ['understory', 'canopy', 'particles', 'sky'] as const) {
+    slotMap2D[slot].canvas.width = 1;
+    slotMap2D[slot].canvas.height = 1;
+    slotMap2D[slot].canvas.style.visibility = 'hidden';
+  }
+  gooCanvas.width = 1;
+  gooCanvas.height = 1;
+  gooCanvas.style.visibility = 'hidden';
 
   const slots: RenderSlots = {
     floor: floorGL,
     surface: surfaceGL,
-    understory: understoryCtx,
-    canopy: canopyCtx,
-    particles: particlesCtx,
-    goo: gooPipe,
-    sky: skyCtx,
+    get understory() {
+      return ensure2D('understory');
+    },
+    get canopy() {
+      return ensure2D('canopy');
+    },
+    get particles() {
+      return ensure2D('particles');
+    },
+    get sky() {
+      return ensure2D('sky');
+    },
+    get goo() {
+      return ensureGoo();
+    },
     get dpr2d() {
       return dpr2d;
     },
@@ -135,43 +198,30 @@ export function startRuntime(opts: RuntimeOptions) {
     surfaceCanvas.width = Math.max(1, Math.round(stage.w * surfaceScale));
     surfaceCanvas.height = Math.max(1, Math.round(stage.h * surfaceScale));
 
-    dpr2d = stage.dpr(1.5);
-    for (const [c, x] of [
-      [understoryCanvas, understoryCtx],
-      [canopyCanvas, canopyCtx],
-      [particlesCanvas, particlesCtx],
-      [skyCanvas, skyCtx],
-    ] as const) {
-      c.width = Math.max(1, Math.round(stage.w * dpr2d));
-      c.height = Math.max(1, Math.round(stage.h * dpr2d));
-      x.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
+    // Scale shared 2D + goo layers smoothly with adaptive quality instead of pinning at 1.5x DPR.
+    dpr2d = surfaceScale;
+    for (const slot of ['understory', 'canopy', 'particles', 'sky'] as const) {
+      if (allocated2D[slot]) {
+        size2D(slot);
+        wasShown[slot] = true;
+      }
     }
-    gooPipe?.resize(stage.w, stage.h, dpr2d);
-    wasShown.understory = wasShown.canopy = wasShown.particles = wasShown.goo = wasShown.sky = true;
+    if (gooPipe && gooAllocated) {
+      gooPipe.resize(stage.w, stage.h, dpr2d);
+      wasShown.goo = true;
+    }
   };
 
   const clearShared2D = () => {
-    if (wasShown.understory) {
-      understoryCtx.setTransform(1, 0, 0, 1, 0, 0);
-      understoryCtx.clearRect(0, 0, understoryCanvas.width, understoryCanvas.height);
-      understoryCtx.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
+    for (const slot of ['understory', 'canopy', 'particles', 'sky'] as const) {
+      if (wasShown[slot] && allocated2D[slot]) {
+        const { canvas, ctx } = slotMap2D[slot];
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
+      }
     }
-    if (wasShown.canopy) {
-      canopyCtx.setTransform(1, 0, 0, 1, 0, 0);
-      canopyCtx.clearRect(0, 0, canopyCanvas.width, canopyCanvas.height);
-      canopyCtx.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
-    }
-    if (wasShown.particles) {
-      particlesCtx.setTransform(1, 0, 0, 1, 0, 0);
-      particlesCtx.clearRect(0, 0, particlesCanvas.width, particlesCanvas.height);
-      particlesCtx.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
-    }
-    if (wasShown.sky) {
-      skyCtx.setTransform(1, 0, 0, 1, 0, 0);
-      skyCtx.clearRect(0, 0, skyCanvas.width, skyCanvas.height);
-      skyCtx.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
-    }
-    if (wasShown.goo) gooPipe?.clear();
+    if (wasShown.goo && gooAllocated) gooPipe?.clear();
   };
 
   const clearGL = (glCtx: GLContext) => {
@@ -224,17 +274,32 @@ export function startRuntime(opts: RuntimeOptions) {
       if (gp) glintPasses.push(gp);
     }
 
-    if (used.goo) gooPipe?.draw();
-    understoryCanvas.style.visibility = used.understory ? '' : 'hidden';
-    canopyCanvas.style.visibility = used.canopy ? '' : 'hidden';
-    particlesCanvas.style.visibility = used.particles ? '' : 'hidden';
+    if (used.goo && gooAllocated) gooPipe?.draw();
+    for (const slot of ['understory', 'canopy', 'particles', 'sky'] as const) {
+      const { canvas } = slotMap2D[slot];
+      canvas.style.visibility = used[slot] ? '' : 'hidden';
+      wasShown[slot] = used[slot];
+      if (used[slot]) {
+        idleFrames[slot] = 0;
+      } else if (allocated2D[slot] && ++idleFrames[slot] >= IDLE_SHRINK_FRAMES) {
+        canvas.width = 1;
+        canvas.height = 1;
+        allocated2D[slot] = false;
+        idleFrames[slot] = 0;
+      }
+    }
+
     gooCanvas.style.visibility = used.goo ? '' : 'hidden';
-    skyCanvas.style.visibility = used.sky ? '' : 'hidden';
-    wasShown.understory = used.understory;
-    wasShown.canopy = used.canopy;
-    wasShown.particles = used.particles;
     wasShown.goo = used.goo;
-    wasShown.sky = used.sky;
+    if (used.goo) {
+      idleFrames.goo = 0;
+    } else if (gooAllocated && ++idleFrames.goo >= IDLE_SHRINK_FRAMES) {
+      gooPipe?.resize(1, 1, 1);
+      gooCanvas.width = 1;
+      gooCanvas.height = 1;
+      gooAllocated = false;
+      idleFrames.goo = 0;
+    }
 
     if (glintsRenderer && quality.now.glints && glintPasses.length) {
       const cw = Math.max(1, Math.ceil((stage.w * stage.zoom) / 2));
