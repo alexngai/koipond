@@ -1,10 +1,8 @@
-// Curated Pond biome: still deep green water (parameterized water.glsl), floating water lilies
-// and light rain (pond.ts), and koi.
-import { CELL } from '../engine/gl';
+// Curated Pond biome: 100% declaratively composed from parameterized water.glsl, floating lilies
+// flora, and koi species (zero custom runtime boilerplate).
+import { flora } from '../flora/index';
 import { species } from '../fauna/species';
-import { createLilies } from '../water/pond';
-import { createDefaultWaterBiome } from './defaultWater';
-import { defineBiome, type BiomeCreateContext, type BiomeInstance, type BiomeSpec, type RenderSlots } from './types';
+import { defineBiome } from './types';
 
 export const POND_OPTICS = {
   dayRamp: [
@@ -35,36 +33,10 @@ export const POND_OPTICS = {
   },
 } as const;
 
-function createPondBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstance {
-  const base = createDefaultWaterBiome(ctx, spec);
-  const pads = createLilies(CELL);
-
-  return {
-    id: spec.id,
-    world: base.world,
-    resize(slots: RenderSlots) {
-      base.resize(slots);
-    },
-    draw(slots: RenderSlots, t: number, dt: number, weight: number, day: number) {
-      base.draw(slots, t, dt, weight, day);
-      if (weight >= 0.003) {
-        pads.draw(slots.canopy, slots.dpr2d, t, weight, day);
-        slots.markUsed('canopy');
-      }
-    },
-    glintPass(weight: number) {
-      return base.glintPass(weight);
-    },
-    dispose() {
-      base.dispose();
-    },
-  };
-}
-
 export const pondBiome = defineBiome({
   id: 'pond',
   optics: POND_OPTICS,
   depthMode: 'noise',
+  flora: [flora.lilies()],
   fauna: [{ species: species.koi, mode: 'school', density: { divisor: 130000, min: 5, max: 12 } }],
-  create: createPondBiome,
 });

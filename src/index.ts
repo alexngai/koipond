@@ -78,6 +78,11 @@ export type {
   StaghornCoralOptions,
   TableCoralOptions,
 } from './benthos/index';
+export { createSurfBenthosBiome } from './biomes/reef';
+
+// Composable Dynamic Flora API (Phase 4).
+export { flora } from './flora/index';
+export type { FloraCreateContext, FloraInstance, FloraSpec, KelpForestOptions, SeagrassOptions } from './flora/index';
 
 // Composable Fauna API (Phase 2).
 export { species } from './fauna/species';

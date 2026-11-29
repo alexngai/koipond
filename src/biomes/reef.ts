@@ -18,6 +18,7 @@ import {
 } from '../engine/gl';
 import { createWaterWorld, type Habitat } from '../engine/world';
 import { BENTHOS_MAX_LIFT, benthos, benthosBed, composeBenthos } from '../benthos/index';
+import type { FloraInstance } from '../flora/types';
 import { species } from '../fauna/species';
 import { placeReefSwell } from '../water/reef';
 import { buildSurf, packSurf, surfAt, worldH, type SurfGrid } from '../water/surf';
@@ -85,6 +86,7 @@ export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec)
   let heights: { data: Uint8ClampedArray; w: number; h: number } | null = null;
   let grid: SurfGrid | null = null;
   let gridKey = '';
+  let benthosHabitats: Habitat[] = [];
   let habitats: Habitat[] = [];
 
   const flecks = createSpray(swell, () => grid, 0, false);
@@ -123,9 +125,14 @@ export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec)
     },
   });
 
+  const floraInstances: FloraInstance[] = spec.flora.map((f) =>
+    f.create({ world, width: stage.w, height: stage.h, cell: CELL }),
+  );
+
   const resize = (slots: RenderSlots) => {
     flecks.resize();
-    habitats = composed.getHabitats(stage.h);
+    benthosHabitats = composed.getHabitats(stage.h);
+    habitats = benthosHabitats;
 
     const need: [number, number] = [
       Math.ceil(Math.max(stage.sw, stage.w) / QUARTER) * QUARTER,
@@ -158,6 +165,15 @@ export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec)
       uploadSurfTexture(slots.floor.gl, floorSurfTex, 7, grid, slots.floor.half, slots.floor.halfLinear, packed);
       uploadSurfTexture(slots.surface.gl, surfSurfTex, 7, grid, slots.surface.half, slots.surface.halfLinear, packed);
     }
+
+    // Resize flora after benthos habitats are ready (so kelp anchors on outcrops) and merge flora habitats.
+    const floraHabitats: Habitat[] = [];
+    for (const fl of floraInstances) {
+      fl.resize?.(stage.w, stage.h, world);
+      const hs = fl.getHabitats?.();
+      if (hs) floraHabitats.push(...hs);
+    }
+    habitats = [...benthosHabitats, ...floraHabitats];
   };
 
   const drawLayer = (
@@ -205,10 +221,14 @@ export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec)
     id: spec.id,
     world,
     resize,
-    draw(slots: RenderSlots, t: number, _dt: number, weight: number, day: number) {
+    draw(slots: RenderSlots, t: number, dt: number, weight: number, day: number) {
       if (weight < 0.003) return;
       drawLayer(slots.floor, floorProg, floorSurfTex, 0, slots.floorScale, t, weight, day);
       drawLayer(slots.surface, surfProg, surfSurfTex, 1, slots.surfaceScale, t, weight, day);
+      for (const fl of floraInstances) {
+        fl.step(dt, t, world);
+        fl.draw(slots, t, weight, day, world);
+      }
       if (flecks.draw(slots.particles, slots.sky, slots.goo?.ctx ?? null, t, weight, day)) {
         slots.markUsed('particles');
         slots.markUsed('sky');

@@ -3,6 +3,7 @@
 // per-instance FaunaBridge (zero global state).
 import { CELL, createGLContext, createGlintsRenderer, type GLContext, type GlintPassInput } from './gl';
 import type { Disturbance, Time, Vec2, WaterWorld } from './world';
+import { createDefaultWaterBiome } from '../biomes/defaultWater';
 import type { BiomeCreateContext, BiomeInstance, BiomeSpec, GooPipeline, RenderSlots, Shared2DSlot } from '../biomes/types';
 import { blobs } from '../water/goo';
 import { quality } from '../water/quality';
@@ -26,7 +27,7 @@ export interface FaunaBridge {
 }
 
 /** Shared depth-ordered canvas slots created once per pond instance (O(1) regardless of biome count). */
-export const RUNTIME_SLOTS = ['floor', 'shadows', 'deep', 'mid', 'canopy', 'surface', 'particles', 'goo', 'sky'] as const;
+export const RUNTIME_SLOTS = ['floor', 'understory', 'shadows', 'deep', 'mid', 'canopy', 'surface', 'particles', 'goo', 'sky'] as const;
 export const FAUNA_SLOTS = new Set<string>(['shadows', 'deep', 'mid']);
 
 type LiveEntry = {
@@ -47,17 +48,19 @@ export interface RuntimeOptions {
 export function startRuntime(opts: RuntimeOptions) {
   const q = (slot: string) => opts.root.querySelector<HTMLCanvasElement>(`[data-slot="${slot}"]`);
   const floorCanvas = q('floor');
+  const understoryCanvas = q('understory');
   const surfaceCanvas = q('surface');
   const canopyCanvas = q('canopy');
   const particlesCanvas = q('particles');
   const gooCanvas = q('goo');
   const skyCanvas = q('sky');
-  if (!floorCanvas || !surfaceCanvas || !canopyCanvas || !particlesCanvas || !gooCanvas || !skyCanvas) return null;
+  if (!floorCanvas || !understoryCanvas || !surfaceCanvas || !canopyCanvas || !particlesCanvas || !gooCanvas || !skyCanvas) return null;
 
   const floorGL = createGLContext(floorCanvas);
   const surfaceGL = createGLContext(surfaceCanvas);
   if (!floorGL || !surfaceGL) return null;
 
+  const understoryCtx = understoryCanvas.getContext('2d')!;
   const canopyCtx = canopyCanvas.getContext('2d')!;
   const particlesCtx = particlesCanvas.getContext('2d')!;
   const skyCtx = skyCanvas.getContext('2d')!;
@@ -77,12 +80,13 @@ export function startRuntime(opts: RuntimeOptions) {
   const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const disturbances: Disturbance[] = [];
 
-  const used = { canopy: false, particles: false, goo: false, sky: false };
-  const wasShown = { canopy: true, particles: true, goo: true, sky: true };
+  const used = { understory: false, canopy: false, particles: false, goo: false, sky: false };
+  const wasShown = { understory: true, canopy: true, particles: true, goo: true, sky: true };
 
   const slots: RenderSlots = {
     floor: floorGL,
     surface: surfaceGL,
+    understory: understoryCtx,
     canopy: canopyCtx,
     particles: particlesCtx,
     goo: gooPipe,
@@ -116,7 +120,7 @@ export function startRuntime(opts: RuntimeOptions) {
   const live: LiveEntry[] = [];
 
   const mountBiome = (spec: BiomeSpec, initialWeight: number): LiveEntry => {
-    const instance = spec.create(createCtx, spec);
+    const instance = spec.create ? spec.create(createCtx, spec) : createDefaultWaterBiome(createCtx, spec);
     instance.resize(slots);
     const entry: LiveEntry = { spec, instance, weight: initialWeight, key: nextKey++ };
     live.push(entry);
@@ -133,6 +137,7 @@ export function startRuntime(opts: RuntimeOptions) {
 
     dpr2d = stage.dpr(1.5);
     for (const [c, x] of [
+      [understoryCanvas, understoryCtx],
       [canopyCanvas, canopyCtx],
       [particlesCanvas, particlesCtx],
       [skyCanvas, skyCtx],
@@ -142,10 +147,15 @@ export function startRuntime(opts: RuntimeOptions) {
       x.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
     }
     gooPipe?.resize(stage.w, stage.h, dpr2d);
-    wasShown.canopy = wasShown.particles = wasShown.goo = wasShown.sky = true;
+    wasShown.understory = wasShown.canopy = wasShown.particles = wasShown.goo = wasShown.sky = true;
   };
 
   const clearShared2D = () => {
+    if (wasShown.understory) {
+      understoryCtx.setTransform(1, 0, 0, 1, 0, 0);
+      understoryCtx.clearRect(0, 0, understoryCanvas.width, understoryCanvas.height);
+      understoryCtx.setTransform(dpr2d, 0, 0, dpr2d, 0, 0);
+    }
     if (wasShown.canopy) {
       canopyCtx.setTransform(1, 0, 0, 1, 0, 0);
       canopyCtx.clearRect(0, 0, canopyCanvas.width, canopyCanvas.height);
@@ -203,7 +213,7 @@ export function startRuntime(opts: RuntimeOptions) {
     clearGL(floorGL);
     clearGL(surfaceGL);
     clearShared2D();
-    used.canopy = used.particles = used.goo = used.sky = false;
+    used.understory = used.canopy = used.particles = used.goo = used.sky = false;
 
     const t = now / 1000;
     const glintPasses: GlintPassInput[] = [];
@@ -215,10 +225,12 @@ export function startRuntime(opts: RuntimeOptions) {
     }
 
     if (used.goo) gooPipe?.draw();
+    understoryCanvas.style.visibility = used.understory ? '' : 'hidden';
     canopyCanvas.style.visibility = used.canopy ? '' : 'hidden';
     particlesCanvas.style.visibility = used.particles ? '' : 'hidden';
     gooCanvas.style.visibility = used.goo ? '' : 'hidden';
     skyCanvas.style.visibility = used.sky ? '' : 'hidden';
+    wasShown.understory = used.understory;
     wasShown.canopy = used.canopy;
     wasShown.particles = used.particles;
     wasShown.goo = used.goo;

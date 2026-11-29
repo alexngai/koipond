@@ -3,11 +3,12 @@ import type { GLContext, GlintPassInput } from '../engine/gl';
 import type { WaterOptics, WaterWorld } from '../engine/world';
 import type { BenthicStamp } from '../benthos/types';
 import type { FaunaSpawnSpec } from '../fauna/types';
+import type { FloraSpec } from '../flora/types';
 import type { blobs } from '../water/goo';
 
 export type GooPipeline = NonNullable<ReturnType<typeof blobs>>;
 
-export type Shared2DSlot = 'canopy' | 'particles' | 'sky';
+export type Shared2DSlot = 'understory' | 'canopy' | 'particles' | 'sky';
 
 /**
  * Shared render canvases managed once by the runtime (O(1) canvases regardless of biome count).
@@ -16,6 +17,9 @@ export type Shared2DSlot = 'canopy' | 'particles' | 'sky';
 export interface RenderSlots {
   readonly floor: GLContext;
   readonly surface: GLContext;
+  /** Submerged dynamic flora beneath fauna shadows & swimmers (seagrass, lower kelp stalks, canopy floor shadows). */
+  readonly understory: CanvasRenderingContext2D;
+  /** Surface/near-surface flora & shore life above swimmers (kelp canopy, lilies, leaves, crabs). */
   readonly canopy: CanvasRenderingContext2D;
   readonly particles: CanvasRenderingContext2D;
   readonly goo: GooPipeline | null;
@@ -59,6 +63,8 @@ export interface BiomeSpecInput {
   };
   /** Declarative list of seafloor benthic stamps (coral structures, rock outcrops, etc.). */
   benthos?: readonly BenthicStamp[];
+  /** Declarative list of dynamic swaying or floating flora (kelp forests, seagrass, lilies). */
+  flora?: readonly FloraSpec[];
   /** Declarative list of fauna schools, residents, solitary cruisers, and timed visitors. */
   fauna?: readonly FaunaSpawnSpec[];
   /**
@@ -74,14 +80,15 @@ export interface BiomeOverrides {
   depthMode?: 'directional' | 'noise';
   rampTransitions?: BiomeSpecInput['rampTransitions'];
   benthos?: readonly BenthicStamp[];
+  flora?: readonly FloraSpec[];
   fauna?: readonly FaunaSpawnSpec[];
   create?: BiomeSpecInput['create'];
 }
 
 export interface BiomeSpec extends BiomeSpecInput {
   readonly benthos: readonly BenthicStamp[];
+  readonly flora: readonly FloraSpec[];
   readonly fauna: readonly FaunaSpawnSpec[];
-  create: (ctx: BiomeCreateContext, spec: BiomeSpec) => BiomeInstance;
   extend(overrides: BiomeOverrides): BiomeSpec;
 }
 
@@ -95,27 +102,16 @@ export function mergeOptics(base: WaterOptics, patch?: BiomeOverrides['optics'])
   };
 }
 
-let defaultCreate: ((ctx: BiomeCreateContext, spec: BiomeSpec) => BiomeInstance) | null = null;
-
-/** Registers the default parameterized water renderer (wired by src/biomes/defaultWater.ts). */
-export function setDefaultBiomeFactory(fn: (ctx: BiomeCreateContext, spec: BiomeSpec) => BiomeInstance) {
-  defaultCreate = fn;
-}
-
 /** Creates an extensible BiomeSpec with `.extend(overrides)` support. */
 export function defineBiome(input: BiomeSpecInput): BiomeSpec {
   const benthos = input.benthos ?? [];
+  const flora = input.flora ?? [];
   const fauna = input.fauna ?? [];
-  const create: BiomeSpec['create'] = (ctx, spec) => {
-    if (input.create) return input.create(ctx, spec);
-    if (!defaultCreate) throw new Error('Default biome renderer not initialized');
-    return defaultCreate(ctx, spec);
-  };
   const spec: BiomeSpec = {
     ...input,
     benthos,
+    flora,
     fauna,
-    create,
     extend(overrides: BiomeOverrides): BiomeSpec {
       return defineBiome({
         id: overrides.id ?? input.id,
@@ -123,6 +119,7 @@ export function defineBiome(input: BiomeSpecInput): BiomeSpec {
         depthMode: overrides.depthMode ?? input.depthMode,
         rampTransitions: overrides.rampTransitions ?? input.rampTransitions,
         benthos: overrides.benthos ?? benthos,
+        flora: overrides.flora ?? flora,
         fauna: overrides.fauna ?? fauna,
         create: overrides.create ?? input.create,
       });
