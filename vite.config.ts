@@ -17,7 +17,9 @@ export default defineConfig(({ mode }) => mode === 'lib' ? {
   build: {
     target: 'es2022', // top-level await, for the settings
     modulePreload: { polyfill: false }, // nothing inline: extension pages forbid inline scripts
-    rollupOptions: { input: mode === 'pages' ? 'index.html' : 'newtab.html' },
+    rollupOptions: {
+      input: mode === 'pages' ? { index: 'index.html', preview: 'preview.html' } : 'newtab.html',
+    },
     outDir: mode === 'pages' ? 'pages' : 'dist',
   },
 });

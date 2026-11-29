@@ -25,8 +25,8 @@ The water also runs on its own, full screen, with nothing over it, at
 [alexngai.github.io/koipond](https://alexngai.github.io/koipond/): for a desktop wallpaper, a
 screen saver or a TV's browser. Its address sets it up:
 
-- `scene`: `reef`, `stream`, `pond` or `beach` every time, or `random` (the default), a new one each
-  load.
+- `scene`: `reef`, `stream`, `pond`, `beach`, `kelp-forest` or `pelagic` every time, or `random`
+  (the default), a new one each load.
 - `time`: `day` or `night` always, or `auto` (the default) by the clock: day from `day` until
   `night` (`HH:MM`, 07:00 and 19:00 unless given).
 - `cycle`: minutes between new layouts (0, the default: never). With a random scene, each is a
@@ -35,12 +35,15 @@ screen saver or a TV's browser. Its address sets it up:
   down by itself where frames come slowly (a big screen, a slow machine) and back up when there's
   room (`src/water/quality.ts`).
 
-For example `?scene=beach&day=06:30&night=20:00&cycle=15`. On a Mac,
-[Plash](https://sindresorhus.com/plash) shows it as the desktop wallpaper. It keeps the GPU busy,
-so on battery it costs some power.
+For example `?scene=kelp-forest&day=06:30&night=20:00&cycle=15`. An interactive **Koi Pond Studio**
+for mixing benthos, flora (with live giant kelp tuning), all 12 species, and water palettes is also
+hosted at [alexngai.github.io/koipond/preview.html](https://alexngai.github.io/koipond/preview.html).
+On a Mac, [Plash](https://sindresorhus.com/plash) shows the wallpaper as the desktop background. It
+keeps the GPU busy, so on battery it costs some power.
 
-It's `index.html` and `src/wallpaper.ts`, built on its own into `pages/` (`npm run build:pages`) and
-deployed to GitHub Pages on each push to `main` (`.github/workflows/pages.yml`).
+`index.html` (`src/wallpaper.ts`) and `preview.html` (`src/preview.ts`) are built into `pages/`
+(`npm run build:pages`) and deployed to GitHub Pages on each push to `main`
+(`.github/workflows/pages.yml`).
 
 ## As a package
 

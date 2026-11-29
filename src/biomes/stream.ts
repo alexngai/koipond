@@ -11,6 +11,7 @@ import {
   type Program,
   type Target,
 } from '../engine/gl';
+import type { FloraInstance } from '../flora/types';
 import { createWaterWorld, type Habitat } from '../engine/world';
 import { species } from '../fauna/species';
 import { CURRENT, USUAL, createBubbles, curl, depthFast, flow, placePools, placeStones } from '../water/stream';
@@ -180,14 +181,19 @@ function createStreamBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInsta
     },
   });
 
+  const floraInstances: FloraInstance[] = spec.flora.map((f) =>
+    f.create({ world, width: stage.w, height: stage.h, cell: CELL }),
+  );
+
   const resize = () => {
-    habitats = Array.from({ length: stones.count }, (_, i) => ({
+    const boulderHabitats: Habitat[] = Array.from({ length: stones.count }, (_, i) => ({
       kind: 'lee' as const,
       x: stones.data[4 * i] * CELL,
       y: stage.h - stones.data[4 * i + 1] * CELL,
       r: stones.data[4 * i + 2] * CELL,
       tags: ['boulder'],
     }));
+    habitats = boulderHabitats;
 
     const need: [number, number] = [
       Math.ceil(Math.max(stage.sw, stage.w) / QUARTER) * QUARTER,
@@ -212,6 +218,14 @@ function createStreamBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInsta
         }
       }
     }
+
+    const floraHabitats: Habitat[] = [];
+    for (const fl of floraInstances) {
+      fl.resize?.(stage.w, stage.h, world);
+      const hs = fl.getHabitats?.();
+      if (hs) floraHabitats.push(...hs);
+    }
+    if (floraHabitats.length) habitats = [...boulderHabitats, ...floraHabitats];
   };
 
   return {
@@ -254,6 +268,11 @@ function createStreamBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInsta
           res: [slots.surface.canvas.width, slots.surface.canvas.height],
         });
         surfGl.drawArrays(surfGl.TRIANGLES, 0, 3);
+      }
+
+      for (const fl of floraInstances) {
+        fl.step(dt, t, world);
+        fl.draw(slots, t, weight, day, world);
       }
 
       surfaceFx.draw(slots.particles, slots.canopy, slots.dpr2d, t, dt, weight, day);

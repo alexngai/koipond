@@ -76,7 +76,7 @@ export interface BiomeSpecInput {
 
 export interface BiomeOverrides {
   id?: string;
-  optics?: Partial<WaterOptics> & { caustics?: Partial<WaterOptics['caustics']> };
+  optics?: Partial<Omit<WaterOptics, 'caustics'>> & { caustics?: Partial<WaterOptics['caustics']> };
   depthMode?: 'directional' | 'noise';
   rampTransitions?: BiomeSpecInput['rampTransitions'];
   benthos?: readonly BenthicStamp[];
