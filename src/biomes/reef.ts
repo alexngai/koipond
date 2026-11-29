@@ -16,6 +16,7 @@ import {
   type Target,
 } from '../engine/gl';
 import { createWaterWorld, type Habitat } from '../engine/world';
+import { species } from '../fauna/species';
 import { TALLEST, drawReef, drawReefHeight, placeReef, placeReefSwell, reefBed } from '../water/reef';
 import { buildSurf, packSurf, surfAt, worldH, type SurfGrid } from '../water/surf';
 import { createSpray } from '../water/beach';
@@ -236,6 +237,21 @@ export const reefBiome = defineBiome({
   optics: REEF_OPTICS,
   depthMode: 'directional',
   rampTransitions: REEF_RAMP_TRANSITIONS,
-  faunaPreset: 'reef',
+  fauna: [
+    {
+      species: species.damsel,
+      mode: 'resident',
+      habitat: 'shelter',
+      minHabitatRadius: 70,
+      count: [10, 16],
+      clusterPalette: [
+        [60, 150, 255],
+        [70, 215, 205],
+        [255, 210, 60],
+      ],
+    },
+    { species: species.reefFish, mode: 'school', density: { divisor: 14000, min: 25, max: 80 } },
+    { species: species.reefShark, mode: 'solitary', count: 2 },
+  ],
   create: createReefBiome,
 });

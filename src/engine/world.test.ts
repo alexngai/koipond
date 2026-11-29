@@ -73,7 +73,7 @@ test('defineBiome().extend() merges optics deeply without mutating base', () => 
     id: 'base',
     optics: SAMPLE_OPTICS,
     depthMode: 'noise',
-    faunaPreset: 'pond',
+    fauna: [],
     create: () => {
       throw new Error('not called');
     },
@@ -81,15 +81,12 @@ test('defineBiome().extend() merges optics deeply without mutating base', () => 
   const ext = base.extend({
     id: 'extended',
     optics: { caustics: { speed: 1.25 } },
-    faunaPreset: 'reef',
   });
   assert.equal(base.id, 'base');
   assert.equal(base.optics.caustics.speed, 0.6);
-  assert.equal(base.faunaPreset, 'pond');
   assert.equal(ext.id, 'extended');
   assert.equal(ext.optics.caustics.speed, 1.25);
   assert.equal(ext.optics.caustics.scale, 3.2);
   assert.equal(ext.depthMode, 'noise');
-  assert.equal(ext.faunaPreset, 'reef');
   assert.equal(mergeOptics(SAMPLE_OPTICS).caustics.glintStrength, 0.5);
 });

@@ -1,0 +1,553 @@
+// Composable fauna simulation & depth-sorted renderer: runs SpeciesBlueprints across deep/mid
+// depth slots with unified blurred shadows, Beer-Lambert depth absorption, surfacing rings,
+// wave refraction lift, and parameterized caustic glints.
+import type { FaunaBridge } from '../engine/runtime.ts';
+import { DEFAULT_FAUNA_LOOK, type Habitat, type Vec2, type WaterWorld } from '../engine/world.ts';
+import { quality } from '../water/quality.ts';
+import { stage } from '../water/stage.ts';
+import { PACE, effectiveSeaDepth } from './behaviors.ts';
+import { TAU, add, clamp, createColorGrader, dot, lerpV, mag, mul, norm, rand, rotate, sub } from './math.ts';
+import type { BehaviorContext, Creature, FaunaSpawnSpec, SpeciesBlueprint, SurfaceRing } from './types.ts';
+
+const MARGIN = 100;
+const DEEP_SPLIT_Z = 0.55; // z >= 0.55 renders on `deep` canvas; z < 0.55 on `mid`
+
+let nextCreatureId = 1;
+
+export function createCreature(
+  spec: SpeciesBlueprint,
+  x: number,
+  y: number,
+  opts: {
+    heading?: Vec2;
+    wade?: number;
+    home?: Habitat;
+    depthRange?: readonly [number, number];
+    visitor?: boolean;
+    clusterColor?: readonly [number, number, number];
+  } = {},
+): Creature {
+  const grown = Math.random();
+  const size = spec.size[0] + (spec.size[1] - spec.size[0]) * grown;
+  const speed = rand(spec.speed[0], spec.speed[1]);
+  const zRange = opts.depthRange ?? spec.depthRange;
+  const z = rand(zRange[0], zRange[1]);
+  const v = opts.heading ? mul(norm(opts.heading), speed) : { x: rand(-1, 1), y: rand(-1, 1) };
+  const heading = norm(v);
+
+  const period = spec.computePeriod
+    ? spec.computePeriod(size, grown, PACE)
+    : ((rand(0.8, 1.2) * 50 * size) / 3) * (spec.periodScale ?? 1);
+  const amplitude = spec.computeAmplitude
+    ? spec.computeAmplitude(size)
+    : ((rand(0.8, 1.2) * 3 * size) / 5) * (spec.amplitudeScale ?? 1);
+
+  const creature: Creature = {
+    species: spec,
+    tags: new Set(spec.tags),
+    id: nextCreatureId++,
+    x,
+    y,
+    z,
+    zTarget: z,
+    v,
+    acc: { x: 0, y: 0 },
+    heading,
+    size,
+    speed,
+    tunedSpeed: spec.tunedSpeed ?? 0,
+    turnRadius: spec.turnRadius ?? 0,
+    agility: spec.agility ?? 0.5,
+    eyesight: spec.eyesight ?? 100,
+    momentum: spec.momentum ?? 0.25,
+    angMomentum: spec.angMomentum ?? 0.1,
+    maxAccel: spec.maxAccel ?? 1,
+    cruise: spec.cruise ?? 0.45,
+    glow: spec.glow ?? 2,
+    period,
+    amplitude,
+    effort: 1,
+    spin: 0,
+    glide: speed * PACE * 0.7,
+    sway: 0,
+    clock: 0,
+    lastNow: 0,
+    phase: rand(0, TAU),
+    alarmed: false,
+    hold: 0,
+    wade: opts.wade ?? spec.wade ?? 0,
+    homed: !!opts.home,
+    visitor: !!opts.visitor,
+    tuck: 0,
+    home: opts.home,
+    pattern: { baseColor: '#88c', finColor: '#77b' },
+    segments: [],
+    shape: [],
+    state: opts.clusterColor ? { clusterColor: opts.clusterColor } : {},
+  };
+
+  creature.pattern = spec.pattern.create(creature);
+  for (const rule of spec.behaviors) rule.init?.(creature);
+  spec.rig.init(creature);
+  return creature;
+}
+
+function pickCount(spec: FaunaSpawnSpec, w: number, h: number): number {
+  if (spec.density) {
+    return Math.round(clamp((w * h) / spec.density.divisor, spec.density.min, spec.density.max));
+  }
+  if (Array.isArray(spec.count)) return Math.round(rand(spec.count[0], spec.count[1]));
+  return (spec.count as number | undefined) ?? 1;
+}
+
+function findWetSpot(world: WaterWorld, w: number, h: number, wade: number): Vec2 | null {
+  if (!wade) return { x: rand(0, w), y: rand(0, h) };
+  for (let k = 0; k < 200; k++) {
+    const p = { x: rand(40, w - 40), y: rand(40, h - 40) };
+    if (world.depth(p.x, p.y) > wade + 1.5) return p;
+  }
+  return null;
+}
+
+type VisitorTimer = {
+  spec: FaunaSpawnSpec;
+  countdown: number;
+  active: Creature[];
+};
+
+type BiomeFaunaState = {
+  creatures: Creature[];
+  visitors: VisitorTimer[];
+  rings: SurfaceRing[];
+};
+
+function spawnBiomeFauna(spawners: readonly FaunaSpawnSpec[], world: WaterWorld, w: number, h: number): BiomeFaunaState {
+  const creatures: Creature[] = [];
+  const visitors: VisitorTimer[] = [];
+
+  for (const sp of spawners) {
+    const wade = sp.wade ?? sp.species.wade ?? 0;
+    if (sp.mode === 'visitor') {
+      const initDelay = sp.initialDelay ?? [6, 16];
+      visitors.push({ spec: sp, countdown: rand(initDelay[0], initDelay[1]), active: [] });
+      continue;
+    }
+    if (sp.mode === 'resident') {
+      const kind = sp.habitat ?? 'shelter';
+      const minR = sp.minHabitatRadius ?? 70;
+      for (const hab of world.habitats) {
+        if (hab.kind !== kind) continue;
+        if (hab.r < minR || hab.x < -hab.r / 2 || hab.x > w + hab.r / 2 || hab.y < -hab.r / 2 || hab.y > h + hab.r / 2) continue;
+        const clusterColor = sp.clusterPalette?.length
+          ? sp.clusterPalette[Math.floor(rand(0, sp.clusterPalette.length))]
+          : undefined;
+        const n = pickCount(sp, w, h);
+        for (let i = 0; i < n; i++) {
+          creatures.push(
+            createCreature(sp.species, hab.x + rand(-0.4, 0.4) * hab.r, hab.y + rand(-0.4, 0.4) * hab.r, {
+              home: hab,
+              wade,
+              depthRange: sp.depthRange,
+              clusterColor,
+            }),
+          );
+        }
+      }
+      continue;
+    }
+    const n = pickCount(sp, w, h);
+    for (let i = 0; i < n; i++) {
+      const pos = findWetSpot(world, w, h, wade);
+      if (!pos) continue;
+      creatures.push(createCreature(sp.species, pos.x, pos.y, { wade, depthRange: sp.depthRange }));
+    }
+  }
+
+  return { creatures, visitors, rings: [] };
+}
+
+function maybeSpawnVisitors(state: BiomeFaunaState, dt: number, w: number, h: number) {
+  for (const vt of state.visitors) {
+    // Prune departed visitors.
+    vt.active = vt.active.filter((c) => state.creatures.includes(c));
+    if (vt.active.length > 0) continue;
+    vt.countdown -= dt;
+    if (vt.countdown > 0) continue;
+
+    const sp = vt.spec;
+    const count = pickCount(sp, w, h);
+    const angle = rand(0, TAU);
+    const dir = { x: Math.cos(angle), y: Math.sin(angle) };
+    const perp = { x: -dir.y, y: dir.x };
+    const diag = Math.hypot(w, h);
+    const entryDist = 0.5 * diag + 140;
+    const lateral = rand(-0.22, 0.22) * Math.min(w, h);
+
+    for (let i = 0; i < count; i++) {
+      const back = i * rand(55, 95);
+      const side = (i ? (i % 2 ? 1 : -1) : 0) * rand(35, 65);
+      const x = w / 2 - dir.x * (entryDist + back) + perp.x * (lateral + side);
+      const y = h / 2 - dir.y * (entryDist + back) + perp.y * (lateral + side);
+      const c = createCreature(sp.species, x, y, {
+        heading: dir,
+        wade: sp.wade ?? sp.species.wade ?? 0,
+        depthRange: sp.depthRange,
+        visitor: true,
+      });
+      state.creatures.push(c);
+      vt.active.push(c);
+    }
+    const every = sp.every ?? [55, 115];
+    vt.countdown = rand(every[0], every[1]);
+  }
+}
+
+export function stepCreature(c: Creature, ctx: BehaviorContext) {
+  c.alarmed = false;
+  c.state.keepDepthTurn = null;
+
+  // Separate pre-velocity steering rules (flock, chase, flee, keepDepth) from velocity-shaping rules.
+  const preKinds = new Set(['flock', 'predatorChase', 'flee', 'keepDepth']);
+  for (const rule of c.species.behaviors) {
+    if (preKinds.has(rule.kind)) rule.step(c, ctx);
+  }
+
+  if (mag(c.acc) > c.maxAccel) c.acc = mul(norm(c.acc), c.maxAccel);
+
+  const flowMeta = ctx.world.flowMeta;
+  const k = (ctx.dt / (0.001 * c.size)) * (1 - 0.9 * c.hold * flowMeta.strength);
+  c.v = { x: c.v.x + c.acc.x * k, y: c.v.y + c.acc.y * k };
+
+  const away = c.state.keepDepthTurn as { want: Vec2; urgent: number } | null;
+  if (away) {
+    const speed = mag(c.v);
+    const dir = speed > 1e-3 ? mul(c.v, 1 / speed) : c.heading;
+    const turn = Math.atan2(dir.x * away.want.y - dir.y * away.want.x, dot(dir, away.want));
+    const most = 0.25 * away.urgent;
+    c.v = mul(rotate(dir, clamp(turn, -most, most)), Math.max(speed, 0.8 * c.speed));
+  }
+
+  const m = mag(c.v);
+  if (m > c.speed) c.v = mul(c.v, c.speed / m);
+
+  for (const rule of c.species.behaviors) {
+    if (!preKinds.has(rule.kind)) rule.step(c, ctx);
+  }
+
+  // Turn instead of brake when changing direction.
+  const floor = c.cruise * c.speed * (1 - c.hold * flowMeta.strength);
+  const nowM = mag(c.v);
+  if (nowM < floor) {
+    const from = c.heading;
+    const want = nowM > 1e-4 ? mul(c.v, 1 / nowM) : from;
+    const turn = Math.atan2(from.x * want.y - from.y * want.x, dot(from, want));
+    c.v = mul(rotate(from, clamp(turn, -0.12, 0.12)), floor);
+  }
+
+  // Move & integrate heading / turning radius / current drift.
+  const ts = ctx.nowMs / 1000;
+  const vel = flowMeta.strength > 0 ? ctx.world.velocity(c.x, c.y, c.z, ts) : { vx: 0, vy: 0 };
+  const drift: Vec2 = { x: (vel.vx * flowMeta.strength) / 60, y: (vel.vy * flowMeta.strength) / 60 };
+
+  let swim = sub(mul(c.v, PACE), drift);
+  const most = c.speed * PACE * 1.15;
+  if (mag(swim) > most) swim = mul(norm(swim), most);
+
+  const grip = Math.min(1, mag(swim) / (0.3 * c.speed * PACE));
+  const face = flowMeta.strength
+    ? add(mul(norm(swim), grip), mul(flowMeta.downstream, -(1 - grip) * flowMeta.strength))
+    : mul(norm(swim), grip);
+
+  if (mag(face) > 1e-3) {
+    const to = norm(lerpV(c.heading, norm(face), c.angMomentum * PACE * Math.max(grip, 0.3)));
+    let a = Math.atan2(c.heading.x * to.y - c.heading.y * to.x, dot(c.heading, to));
+    if (c.turnRadius) {
+      const fleeing = c.alarmed && !c.tags.has('predator');
+      const radius = (fleeing ? 0.5 : 1) * c.turnRadius * (c.species.rig.bodyLength(c) * 2);
+      const maxAngle = Math.max(mag(swim), 0.3 * c.speed * PACE) / Math.max(radius, 1);
+      a = clamp(a, -maxAngle, maxAngle);
+    }
+    c.spin += (a - c.spin) * c.agility;
+  } else {
+    c.spin *= 1 - c.agility;
+  }
+
+  c.heading = rotate(c.heading, c.spin);
+  c.glide += (mag(swim) - c.glide) * c.agility;
+  const distStep = c.glide;
+  c.effort = distStep / (c.speed * PACE);
+
+  const from = { x: c.x, y: c.y };
+  c.x += c.heading.x * distStep + drift.x;
+  c.y += c.heading.y * distStep + drift.y;
+
+  // Slide along shallow shoreline wall if `wade` is set.
+  if (c.wade && effectiveSeaDepth(c, c.x, c.y, ctx) < 0.3 && effectiveSeaDepth(c, c.x, c.y, ctx) < effectiveSeaDepth(c, from.x, from.y, ctx)) {
+    const e = 6;
+    const deeper = norm({
+      x: effectiveSeaDepth(c, from.x + e, from.y, ctx) - effectiveSeaDepth(c, from.x - e, from.y, ctx),
+      y: effectiveSeaDepth(c, from.x, from.y + e, ctx) - effectiveSeaDepth(c, from.x, from.y - e, ctx),
+    });
+    const step = sub(c, from);
+    const slide = add(step, deeper, -Math.min(0, dot(step, deeper)));
+    c.x = from.x + slide.x;
+    c.y = from.y + slide.y;
+    if (effectiveSeaDepth(c, c.x, c.y, ctx) < 0.3) {
+      c.x = from.x;
+      c.y = from.y;
+    }
+  }
+
+  // Wrap around off-screen edges for non-wade, non-homed, non-visitor creatures.
+  if (!c.wade && !c.homed && !c.visitor) {
+    const out = MARGIN + c.species.rig.bodyLength(c) * 2 + 3 * c.size;
+    const jump = { x: 0, y: 0 };
+    if (c.x > ctx.width + out) jump.x = -(ctx.width + 2 * out);
+    else if (c.x < -out) jump.x = ctx.width + 2 * out;
+    if (c.y > ctx.height + out) jump.y = -(ctx.height + 2 * out);
+    else if (c.y < -out) jump.y = ctx.height + 2 * out;
+    if (jump.x || jump.y) {
+      c.x += jump.x;
+      c.y += jump.y;
+      c.species.rig.translate(c, jump);
+    }
+  }
+
+  c.species.rig.stepKinematics(c, ctx.nowMs, drift, ctx.world);
+}
+
+export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: FaunaBridge) {
+  const midCanvas = root.querySelector<HTMLCanvasElement>('[data-slot="mid"]');
+  const deepCanvas = root.querySelector<HTMLCanvasElement>('[data-slot="deep"]');
+  const shadows = root.querySelector<HTMLCanvasElement>('[data-slot="shadows"]');
+  const mtx = midCanvas?.getContext('2d');
+  const dtx = deepCanvas?.getContext('2d');
+  const stx = shadows?.getContext('2d');
+  const shapes = document.createElement('canvas');
+  const htx = shapes.getContext('2d');
+  if (!midCanvas || !deepCanvas || !shadows || !mtx || !dtx || !stx || !htx) return;
+
+  const blurs = 'filter' in stx;
+  const SHADOW = { scale: blurs ? 0.5 : 0.2, blur: 3, alpha: 0.45 };
+  const grader = createColorGrader();
+
+  let w = 0;
+  let h = 0;
+  let deepWasShown = true;
+
+  const resize = () => {
+    const dpr = stage.dpr(quality.now.fish);
+    w = stage.w;
+    h = stage.h;
+    for (const [c, x] of [
+      [midCanvas, mtx],
+      [deepCanvas, dtx],
+    ] as const) {
+      c.width = Math.max(1, Math.round(w * dpr));
+      c.height = Math.max(1, Math.round(h * dpr));
+      x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+    shadows.width = shapes.width = Math.max(1, Math.ceil(w * SHADOW.scale));
+    shadows.height = shapes.height = Math.max(1, Math.ceil(h * SHADOW.scale));
+    htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
+    deepWasShown = true;
+  };
+  resize();
+  window.addEventListener('resize', resize, { signal });
+  quality.onChange(resize);
+
+  const byKey = new Map<number, BiomeFaunaState>();
+  const STEP = 1000 / 60;
+  let last = performance.now();
+
+  const frame = (now: number, steps = 1) => {
+    const dt = Math.min((now - last) / 1000, 0.05 * steps) / steps;
+    last = now;
+    if (!w || !h) return;
+
+    const live = bridge.live;
+    const liveKeys = new Set(live.map((e) => e.key));
+    for (const key of byKey.keys()) {
+      if (!liveKeys.has(key)) byKey.delete(key);
+    }
+
+    const pointer = bridge.pointer;
+    const day = bridge.day;
+    const dayVal = bridge.dayValue;
+
+    mtx.clearRect(0, 0, w, h);
+    if (deepWasShown) dtx.clearRect(0, 0, w, h);
+    htx.clearRect(0, 0, w, h);
+
+    let deepUsed = false;
+    let glintAlpha = 0;
+    let totalWeight = 0;
+
+    for (const entry of live) {
+      if (entry.weight < 0.003) continue;
+      let bState = byKey.get(entry.key);
+      if (!bState) {
+        bState = spawnBiomeFauna(entry.spec.fauna ?? [], entry.world, w, h);
+        byKey.set(entry.key, bState);
+      }
+
+      const world = entry.world;
+      const lookCfg = (world.optics.faunaLook ?? DEFAULT_FAUNA_LOOK)[day ? 'day' : 'night'];
+      grader.setLook(lookCfg.vivid, lookCfg.light);
+      glintAlpha += lookCfg.glintAlpha * entry.weight;
+      totalWeight += entry.weight;
+
+      const emitRing = (ring: Omit<SurfaceRing, 'age'>) => {
+        bState!.rings.push({ ...ring, age: 0 });
+      };
+
+      for (let k = steps - 1; k >= 0; k--) {
+        const t = now - k * STEP;
+        const stepDt = dt || 1 / 60;
+        maybeSpawnVisitors(bState, stepDt, w, h);
+        const list = bState.creatures;
+        for (let i = list.length - 1; i >= 0; i--) {
+          stepCreature(list[i], {
+            world,
+            all: list,
+            selfIndex: i,
+            pointer,
+            dt: stepDt,
+            nowMs: t,
+            width: w,
+            height: h,
+            emitRing,
+          });
+        }
+        // Despawn visitors that have exited well off-screen.
+        const maxDist = 0.5 * Math.hypot(w, h) + 360;
+        for (let i = list.length - 1; i >= 0; i--) {
+          const c = list[i];
+          if (!c.visitor) continue;
+          const dx = c.x - w / 2;
+          const dy = c.y - h / 2;
+          if (Math.hypot(dx, dy) > maxDist && dot({ x: dx, y: dy }, c.heading) > 0) {
+            list.splice(i, 1);
+          }
+        }
+        for (let i = bState.rings.length - 1; i >= 0; i--) {
+          bState.rings[i].age += stepDt;
+          if (bState.rings[i].age >= bState.rings[i].life) bState.rings.splice(i, 1);
+        }
+      }
+
+      // Draw deepest creatures first (descending z) into `deep` (z >= 0.55) or `mid` (z < 0.55).
+      const ordered = [...bState.creatures].sort((a, b) => b.z - a.z);
+      const nowSec = now / 1000;
+      const liftFn = world.refractsFauna
+        ? (p: Vec2) => ({ x: p.x, y: p.y + world.surface(p.x, p.y, nowSec).elevation })
+        : undefined;
+
+      mtx.globalAlpha = dtx.globalAlpha = htx.globalAlpha = entry.weight;
+      for (const c of ordered) {
+        const isDeep = c.z >= DEEP_SPLIT_Z;
+        if (isDeep) deepUsed = true;
+        const targetCtx = isDeep ? dtx : mtx;
+        const colorFn = (css: string) => grader.grade(css, c.z, world);
+        c.species.rig.draw({
+          ctx: targetCtx,
+          creature: c,
+          world,
+          grader,
+          shadowPass: false,
+          lift: liftFn,
+          color: colorFn,
+        });
+
+        // Unified blurred shadow silhouette offset by depth z & local bathymetry.
+        const off = world.shadowOffset(c.x, c.y, c.z);
+        htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, off.x * SHADOW.scale, off.y * SHADOW.scale);
+        c.species.rig.draw({
+          ctx: htx,
+          creature: c,
+          world,
+          grader,
+          shadowPass: true,
+          lift: liftFn,
+          color: () => '#000',
+        });
+      }
+
+      // Surfacing blowhole rings & mist puffs (e.g. whales ascending near z = 0).
+      if (bState.rings.length) {
+        mtx.save();
+        for (const r of bState.rings) {
+          const prog = r.age / r.life;
+          const fade = (1 - prog) ** 1.6 * entry.weight;
+          const rad = 8 + r.maxRadius * prog;
+          mtx.beginPath();
+          mtx.arc(r.x, r.y, rad, 0, TAU);
+          mtx.lineWidth = 1.6 * (1 - 0.5 * prog);
+          mtx.strokeStyle = `rgba(225, 245, 250, ${0.42 * (0.45 + 0.55 * dayVal) * fade})`;
+          mtx.stroke();
+          if (r.mist && prog < 0.38) {
+            const mFade = (1 - prog / 0.38) ** 1.4 * entry.weight;
+            mtx.beginPath();
+            mtx.arc(r.x, r.y, 4 + 26 * (prog / 0.38), 0, TAU);
+            mtx.fillStyle = `rgba(235, 248, 252, ${0.28 * (0.45 + 0.55 * dayVal) * mFade})`;
+            mtx.fill();
+          }
+        }
+        mtx.restore();
+      }
+    }
+
+    mtx.globalAlpha = dtx.globalAlpha = htx.globalAlpha = 1;
+    htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
+
+    deepCanvas.style.visibility = deepUsed ? '' : 'hidden';
+    deepWasShown = deepUsed;
+
+    // Blurred shadow pass.
+    stx.clearRect(0, 0, shadows.width, shadows.height);
+    if (blurs) stx.filter = `blur(${SHADOW.blur * SHADOW.scale}px)`;
+    stx.drawImage(shapes, 0, 0);
+    if (blurs) stx.filter = 'none';
+    stx.globalCompositeOperation = 'source-in';
+    stx.fillStyle = `rgba(0, 0, 0, ${SHADOW.alpha})`;
+    stx.fillRect(0, 0, shadows.width, shadows.height);
+    stx.globalCompositeOperation = 'source-over';
+
+    // Caustic glints composited onto mid and deep fauna.
+    if (bridge.glints) {
+      const gAlpha = totalWeight > 0 ? glintAlpha / totalWeight : 1;
+      mtx.globalCompositeOperation = 'source-atop';
+      mtx.globalAlpha = gAlpha;
+      mtx.drawImage(bridge.glints, 0, 0, w, h);
+      mtx.globalAlpha = 1;
+      mtx.globalCompositeOperation = 'source-over';
+
+      if (deepUsed) {
+        dtx.globalCompositeOperation = 'source-atop';
+        dtx.globalAlpha = gAlpha * 0.5;
+        dtx.drawImage(bridge.glints, 0, 0, w, h);
+        dtx.globalAlpha = 1;
+        dtx.globalCompositeOperation = 'source-over';
+      }
+    }
+  };
+
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    for (let i = 0; i < 60; i++) frame(last + i * 16);
+  } else {
+    let lag = 0;
+    let prev = performance.now();
+    const loop = (now: number) => {
+      if (signal.aborted) return;
+      lag += now - prev;
+      prev = now;
+      if (lag >= STEP - 2) {
+        const steps = Math.min(4, Math.max(1, Math.floor((lag + 2) / STEP)));
+        lag = Math.min(lag - steps * STEP, STEP);
+        frame(now, steps);
+      }
+      requestAnimationFrame(loop);
+    };
+    requestAnimationFrame(loop);
+  }
+}

@@ -1,18 +1,25 @@
 // Koi Pond: a living water scene behind a page. Curated biomes (reef, stream, pond, beach) or
-// custom developer-composed biomes via `defineBiome()` and `biomes.*.extend()`, by day or by night,
-// with fish that swim away from the cursor, drawn in WebGL + Canvas2D with zero dependencies.
+// custom developer-composed biomes via `defineBiome()`, `biomes.*.extend()`, `defineSpecies()`,
+// `rigs`, `patterns`, and `behaviors`, drawn in WebGL + Canvas2D with zero dependencies.
 //
-//   import { createPond, biomes } from 'koipond-sim';
+//   import { createPond, biomes, species } from 'koipond-sim';
 //   const pond = createPond({ scene: 'beach' });
 //   pond?.setTime('night');
 //
-//   const lagoon = biomes.pond.extend({ id: 'lagoon', optics: { ... } });
-//   createPond({ biome: lagoon });
+//   const oceanGiants = biomes.reef.extend({
+//     id: 'ocean-giants',
+//     fauna: [
+//       ...biomes.reef.fauna,
+//       { species: species.mantaRay, mode: 'solitary', count: 2 },
+//       { species: species.humpbackWhale, mode: 'visitor', every: [60, 120] },
+//     ],
+//   });
+//   createPond({ biome: oceanGiants });
 import { FAUNA_SLOTS, RUNTIME_SLOTS, startRuntime } from './engine/runtime';
 import { biomes, BUILT_IN_SCENES, resolveBiome, type BuiltInScene } from './biomes/index';
 import type { BiomeSpec } from './biomes/types';
 import type { Time } from './engine/world';
-import { startFish } from './water/fish';
+import { startFauna } from './fauna/engine';
 import { quality } from './water/quality';
 
 export type Scene = BuiltInScene;
@@ -20,7 +27,7 @@ export type { Time };
 /** Every built-in curated scene name. */
 export const SCENES: readonly Scene[] = BUILT_IN_SCENES;
 
-// Composable developer API exports (Phase 1).
+// Composable Biome & WaterWorld API.
 export { biomes, resolveBiome };
 export { defineBiome, mergeOptics } from './biomes/types';
 export type {
@@ -29,7 +36,6 @@ export type {
   BiomeOverrides,
   BiomeSpec,
   BiomeSpecInput,
-  FaunaPreset,
   RenderSlots,
   Shared2DSlot,
 } from './biomes/types';
@@ -58,6 +64,27 @@ export type {
   WaterWorld,
 } from './engine/world';
 
+// Composable Fauna API (Phase 2).
+export { species } from './fauna/species';
+export { rigs } from './fauna/rigs/index';
+export { patterns } from './fauna/patterns';
+export { behaviors } from './fauna/behaviors';
+export { defineSpecies } from './fauna/types';
+export type {
+  BehaviorContext,
+  BehaviorRule,
+  BodyRig,
+  Creature,
+  FaunaSpawnMode,
+  FaunaSpawnSpec,
+  PatternInstance,
+  RigDrawContext,
+  SpeciesBlueprint,
+  SurfacePattern,
+  SurfaceRing,
+} from './fauna/types';
+export type { DorsalSpec, FinSpec, FlukeRigOptions, SpineRigOptions, TailSpec, WingedRigOptions } from './fauna/rigs/index';
+
 export type PondOptions = {
   /** A built-in curated scene name: one at random unless `scene` or `biome` is given. */
   scene?: Scene;
@@ -65,7 +92,7 @@ export type PondOptions = {
   biome?: BiomeSpec;
   /** 'day' unless given. */
   time?: Time;
-  /** Whether it has fish: true unless given. */
+  /** Whether it has fish/fauna: true unless given. */
   fish?: boolean;
   /**
    * Holds the detail at a level, 0 (all of it) to 4. Unless given, it steps down by itself where
@@ -145,7 +172,7 @@ export function createPond(options: PondOptions = {}): Pond | null {
     root.remove();
     return null;
   }
-  if (fish) startFish(root, stop.signal, runtime.bridge);
+  if (fish) startFauna(root, stop.signal, runtime.bridge);
   return {
     element: root,
     get scene() {

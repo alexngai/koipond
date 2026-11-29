@@ -15,6 +15,7 @@ import {
   type Target,
 } from '../engine/gl';
 import { createWaterWorld } from '../engine/world';
+import { species } from '../fauna/species';
 import { TILT, groundAt, packSurf, placeSurf, surfAt, worldH, type SurfGrid } from '../water/surf';
 import { createSpray } from '../water/beach';
 import { createShore } from '../water/shore';
@@ -175,6 +176,7 @@ function createBeachBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstan
         dir: { x: a.dirX, y: a.dirY },
       };
     },
+    refractsFauna: true,
   });
 
   const resize = (slots: RenderSlots) => {
@@ -269,6 +271,9 @@ function createBeachBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstan
 export const beachBiome = defineBiome({
   id: 'beach',
   optics: BEACH_OPTICS,
-  faunaPreset: 'beach',
+  fauna: [
+    { species: species.reefFish, mode: 'school', density: { divisor: 18000, min: 20, max: 60 }, wade: 0.8 },
+    { species: species.reefShark, mode: 'solitary', count: 2, wade: 3.0 },
+  ],
   create: createBeachBiome,
 });

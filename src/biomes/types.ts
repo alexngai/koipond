@@ -1,6 +1,7 @@
 // Declarative biome specification and runtime lifecycle contracts.
 import type { GLContext, GlintPassInput } from '../engine/gl';
 import type { WaterOptics, WaterWorld } from '../engine/world';
+import type { FaunaSpawnSpec } from '../fauna/types';
 import type { blobs } from '../water/goo';
 
 export type GooPipeline = NonNullable<ReturnType<typeof blobs>>;
@@ -47,8 +48,6 @@ export interface BiomeInstance {
   dispose(): void;
 }
 
-export type FaunaPreset = 'reef' | 'stream' | 'pond' | 'beach' | 'none';
-
 export interface BiomeSpecInput {
   id: string;
   optics: WaterOptics;
@@ -57,7 +56,8 @@ export interface BiomeSpecInput {
     lo: readonly [number, number, number];
     hi: readonly [number, number, number];
   };
-  faunaPreset?: FaunaPreset;
+  /** Declarative list of fauna schools, residents, solitary cruisers, and timed visitors. */
+  fauna?: readonly FaunaSpawnSpec[];
   /**
    * Custom runtime factory (used by biomes with bespoke WebGL passes, hydrodynamics, or flora).
    * When omitted, `defineBiome()` uses the default parameterized `water.glsl` renderer.
@@ -70,11 +70,12 @@ export interface BiomeOverrides {
   optics?: Partial<WaterOptics> & { caustics?: Partial<WaterOptics['caustics']> };
   depthMode?: 'directional' | 'noise';
   rampTransitions?: BiomeSpecInput['rampTransitions'];
-  faunaPreset?: FaunaPreset;
+  fauna?: readonly FaunaSpawnSpec[];
   create?: BiomeSpecInput['create'];
 }
 
 export interface BiomeSpec extends BiomeSpecInput {
+  readonly fauna: readonly FaunaSpawnSpec[];
   create: (ctx: BiomeCreateContext, spec: BiomeSpec) => BiomeInstance;
   extend(overrides: BiomeOverrides): BiomeSpec;
 }
@@ -98,6 +99,7 @@ export function setDefaultBiomeFactory(fn: (ctx: BiomeCreateContext, spec: Biome
 
 /** Creates an extensible BiomeSpec with `.extend(overrides)` support. */
 export function defineBiome(input: BiomeSpecInput): BiomeSpec {
+  const fauna = input.fauna ?? [];
   const create: BiomeSpec['create'] = (ctx, spec) => {
     if (input.create) return input.create(ctx, spec);
     if (!defaultCreate) throw new Error('Default biome renderer not initialized');
@@ -105,6 +107,7 @@ export function defineBiome(input: BiomeSpecInput): BiomeSpec {
   };
   const spec: BiomeSpec = {
     ...input,
+    fauna,
     create,
     extend(overrides: BiomeOverrides): BiomeSpec {
       return defineBiome({
@@ -112,7 +115,7 @@ export function defineBiome(input: BiomeSpecInput): BiomeSpec {
         optics: mergeOptics(input.optics, overrides.optics),
         depthMode: overrides.depthMode ?? input.depthMode,
         rampTransitions: overrides.rampTransitions ?? input.rampTransitions,
-        faunaPreset: overrides.faunaPreset ?? input.faunaPreset,
+        fauna: overrides.fauna ?? fauna,
         create: overrides.create ?? input.create,
       });
     },

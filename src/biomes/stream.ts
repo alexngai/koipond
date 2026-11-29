@@ -12,6 +12,7 @@ import {
   type Target,
 } from '../engine/gl';
 import { createWaterWorld, type Habitat } from '../engine/world';
+import { species } from '../fauna/species';
 import { CURRENT, USUAL, createBubbles, curl, depthFast, flow, placePools, placeStones } from '../water/stream';
 import { stage } from '../water/stage';
 import { defineBiome, type BiomeCreateContext, type BiomeInstance, type BiomeSpec, type RenderSlots } from './types';
@@ -275,6 +276,6 @@ function createStreamBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInsta
 export const streamBiome = defineBiome({
   id: 'stream',
   optics: STREAM_OPTICS,
-  faunaPreset: 'stream',
+  fauna: [{ species: species.salmon, mode: 'school', density: { divisor: 90000, min: 6, max: 16 } }],
   create: createStreamBiome,
 });

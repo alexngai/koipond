@@ -1,6 +1,7 @@
 // Curated Pond biome: still deep green water (parameterized water.glsl), floating water lilies
 // and light rain (pond.ts), and koi.
 import { CELL } from '../engine/gl';
+import { species } from '../fauna/species';
 import { createLilies } from '../water/pond';
 import { createDefaultWaterBiome } from './defaultWater';
 import { defineBiome, type BiomeCreateContext, type BiomeInstance, type BiomeSpec, type RenderSlots } from './types';
@@ -64,6 +65,6 @@ export const pondBiome = defineBiome({
   id: 'pond',
   optics: POND_OPTICS,
   depthMode: 'noise',
-  faunaPreset: 'pond',
+  fauna: [{ species: species.koi, mode: 'school', density: { divisor: 130000, min: 5, max: 12 } }],
   create: createPondBiome,
 });

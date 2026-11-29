@@ -108,6 +108,8 @@ export interface WaterWorld {
   velocity(x: number, y: number, z: number, t: number): VelocitySample;
   /** Surface wave state at stage (x, y) at time t (s). */
   surface(x: number, y: number, t: number): SurfaceSample;
+  /** True when tilted waves refract submerged fauna per vertex (e.g. 3/4 beach view). */
+  readonly refractsFauna?: boolean;
 
   /** Mean downstream direction & strength (0 = still, 1 = full stream current) for current-aware fauna. */
   readonly flowMeta: {
@@ -213,6 +215,7 @@ export interface WorldProviders {
   relief?: (x: number, y: number) => number;
   velocity?: (x: number, y: number, z: number, t: number) => VelocitySample;
   surface?: (x: number, y: number, t: number) => SurfaceSample;
+  refractsFauna?: boolean;
   getFlowMeta?: () => WaterWorld['flowMeta'];
   getHabitats?: () => readonly Habitat[];
   getDisturbances?: () => readonly Disturbance[];
@@ -244,6 +247,7 @@ export function createWaterWorld(p: WorldProviders): WaterWorld {
     relief: p.relief ?? (() => 0),
     velocity: p.velocity ?? (() => ZERO_VELOCITY),
     surface: p.surface ?? (() => STILL_SURFACE),
+    refractsFauna: p.refractsFauna ?? false,
     get flowMeta() {
       return p.getFlowMeta?.() ?? DEFAULT_FLOW_META;
     },
