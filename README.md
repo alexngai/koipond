@@ -149,16 +149,19 @@ time a new tab opens, Chrome asks whether to keep the change: keep it.
 
 ## Releasing the package
 
-`.github/workflows/release.yml` publishes `koipond-sim` to npm when a GitHub release is published.
-npm trusts that workflow (a trusted publisher), so it needs no token, and each version gets
-provenance. To release:
+`.github/workflows/release.yml` automatically publishes `koipond-sim` to npm (and creates the
+matching GitHub release tag) whenever a new version in `package.json` lands on `main`. npm trusts
+that workflow (a trusted publisher), so it needs no token, and each version gets provenance.
+
+To release:
 
 1. In a pull request, raise the version: `npm version patch --no-git-tag-version` (or `minor`;
-   `prerelease --preid beta` for a beta, published as `next`, not `latest`). Merge it.
-2. Release it: `gh release create v0.1.1 --target main --generate-notes`, the tag matching the new
-   version. The workflow checks that it does, tests and builds it, and publishes.
+   `prerelease --preid beta` for a beta, published as `next`, not `latest`).
+2. Merge to `main`. The workflow checks whether that version is already on npm, runs tests and
+   builds, publishes to npm, and creates the matching `vX.Y.Z` GitHub release automatically.
 
-(The extension's own version, for the Chrome Web Store, is `public/manifest.json`'s.)
+(You can still publish via a manual GitHub release or `workflow_dispatch` if needed. The
+extension's own version, for the Chrome Web Store, is `public/manifest.json`'s.)
 
 ## Layout
 
