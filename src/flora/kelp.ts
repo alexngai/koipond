@@ -109,28 +109,16 @@ type FrondSpriteSet = {
 
 interface FrondStyle {
   surface: boolean;
-  sunlit: boolean;
-  day: number;
   gradStops: readonly [string, string, string]; // base -> mid -> tip
   foldLight: string;
-  foldDark: string;
-  sheen: string;
-  rimGlow: string;
-  edgeStroke: string;
-  mottleColor: string | null;
-  bladderCore: string;
-  bladderBody: string;
-  bladderRim: string;
-  bladderSpec: string;
+  bladderFill: string;
   stipeColor: string;
   rimShadow: string | null;
 }
 
-// Pre-bakes a single crisp flat-vector Macrocystis frond sprite with:
-// - 5 botanical silhouettes: 0=up-sweep, 1=S-strap, 2=down-sweep, 3=twisted/folded ribbon, 4=slender/notched
-// - 3-stop base-to-tip color gradient + two-tone midrib fold shading + backlit edge glow
-// - subtle corrugated ticks & sunlit mottling (Tier 5)
-// - radial honey-gold pear pneumatocyst + crisp specular highlight dot
+// Pre-bakes a crisp, minimalist flat-vector Macrocystis frond sprite matching koipond's clean
+// graphic aesthetic: smooth silhouette (5 natural curves including a twisted ribbon & slender tip),
+// subtle base-to-tip gradient, single clean flat highlight facet, and a solid teardrop bladder.
 function bakeSingleFrond(variant: BladeVariant, style: FrondStyle): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = SPRITE_W;
@@ -140,22 +128,21 @@ function bakeSingleFrond(variant: BladeVariant, style: FrondStyle): HTMLCanvasEl
   const spineY = (u: number): number => {
     switch (variant) {
       case 0:
-        return -8.0 * u * u + 2.4 * Math.sin(u * Math.PI * 1.35);
+        return -7.5 * u * u + 2.0 * Math.sin(u * Math.PI * 1.25);
       case 1:
-        return 4.6 * Math.sin(u * Math.PI * 1.65) - 1.6 * u;
+        return 4.2 * Math.sin(u * Math.PI * 1.55) - 1.4 * u;
       case 2:
-        return 8.0 * u * u - 2.4 * Math.sin(u * Math.PI * 1.35);
+        return 7.5 * u * u - 2.0 * Math.sin(u * Math.PI * 1.25);
       case 3:
-        // Twisted ribbon bends slightly through the twist pinch around u ~ 0.56.
-        return 3.8 * Math.sin(u * Math.PI * 1.8 - 0.35);
+        return 3.4 * Math.sin(u * Math.PI * 1.7 - 0.3);
       case 4:
-        return -3.4 * u * u + 1.8 * Math.sin(u * Math.PI * 1.2);
+        return -3.0 * u * u + 1.4 * Math.sin(u * Math.PI * 1.15);
     }
   };
 
-  const startX = 25;
-  const span = 123;
-  const steps = 24;
+  const startX = 24;
+  const span = 122;
+  const steps = 20;
 
   const sampleOutline = (ox = 0, oy = 0) => {
     const topPts: [number, number][] = [];
@@ -167,33 +154,19 @@ function bakeSingleFrond(variant: BladeVariant, style: FrondStyle): HTMLCanvasEl
       const x = startX + u * span;
       const cy = ANCHOR_Y + spineY(u);
 
-      // Broad Macrocystis strap profile, tailored per botanical variant.
-      const env = Math.pow(Math.sin(Math.pow(u, 0.72) * Math.PI), 0.72);
-      let halfW = 1.4 + 11.4 * env;
+      // Clean, smooth, un-serrated strap silhouette.
+      const env = Math.pow(Math.sin(Math.pow(u, 0.72) * Math.PI), 0.74);
+      let halfW = 1.2 + 10.6 * env;
       if (variant === 3) {
-        // Twisted ribbon: pinches edge-on near u = 0.56 then flares again toward the curling tip.
-        const pinch = 1 - 0.68 * Math.exp(-((u - 0.56) * (u - 0.56)) / 0.018);
+        // Twisted ribbon: narrows smoothly where the blade turns edge-on in the current.
+        const pinch = 1 - 0.62 * Math.exp(-((u - 0.56) * (u - 0.56)) / 0.022);
         halfW *= pinch;
       } else if (variant === 4) {
-        // Sleeker young apical / tapered older frond.
-        halfW = 1.1 + 8.6 * env;
+        halfW = 1.0 + 7.8 * env;
       }
 
-      const edgeMask = Math.pow(Math.sin(u * Math.PI), 0.68);
-      const ruffScale = variant === 4 ? 0.68 : 1.0;
-      const ruffTop =
-        (Math.sin(u * 29 + variant * 2.1) * 1.35 + Math.sin(u * 13 + variant) * 0.85) * edgeMask * ruffScale;
-      const ruffBot =
-        (Math.sin(u * 27 + variant * 1.7 + 1.5) * 1.35 + Math.sin(u * 11 + variant * 2) * 0.85) * edgeMask * ruffScale;
-
-      // Subtle weathered notch on variant 4 when rendered in darker wet tiers (non-sunlit).
-      const notch =
-        variant === 4 && !style.sunlit && u > 0.68 && u < 0.78
-          ? -3.4 * Math.sin(((u - 0.68) / 0.1) * Math.PI)
-          : 0;
-
-      topPts.push([x + ox, cy - Math.max(0.8, halfW + ruffTop + notch) + oy]);
-      botPts.push([x + ox, cy + Math.max(0.8, halfW + ruffBot) + oy]);
+      topPts.push([x + ox, cy - halfW + oy]);
+      botPts.push([x + ox, cy + halfW + oy]);
       midPts.push([x + ox, cy + oy]);
     }
     return { topPts, botPts, midPts };
@@ -210,149 +183,53 @@ function bakeSingleFrond(variant: BladeVariant, style: FrondStyle): HTMLCanvasEl
     return p;
   };
 
-  // 1. Baked subtle wet underside drop shadow on floating surface fronds.
+  // 1. Subtle flat offset drop-shadow baked into surface blades for clean water separation.
   if (style.rimShadow) {
     c.fillStyle = style.rimShadow;
-    c.fill(buildBladePath(2.0, 3.0));
+    c.fill(buildBladePath(2.0, 2.8));
   }
 
-  // 2. Main strap blade with smooth 3-stop base-to-tip linear gradient.
+  // 2. Smooth 3-stop base-to-tip linear gradient fill (no outlines, no texture noise).
   const bladePath = buildBladePath(0, 0);
   const grad = c.createLinearGradient(startX, ANCHOR_Y, startX + span, ANCHOR_Y);
   grad.addColorStop(0, style.gradStops[0]);
-  grad.addColorStop(0.5, style.gradStops[1]);
+  grad.addColorStop(0.52, style.gradStops[1]);
   grad.addColorStop(1, style.gradStops[2]);
   c.fillStyle = grad;
   c.fill(bladePath);
 
-  // 3. Clipped internal complexity: two-tone fold shading, sheen, corrugation, mottling & backlit rim.
-  c.save();
-  c.clip(bladePath);
-  const { topPts, botPts, midPts } = sampleOutline(0, 0);
-
-  // Upper facet (catching overhead light) & lower facet (gentle shade) separated along spineY.
-  const upperHalf = new Path2D();
-  upperHalf.moveTo(startX - 2, ANCHOR_Y);
-  for (let i = 0; i <= steps; i++) upperHalf.lineTo(topPts[i][0], topPts[i][1] - 2);
-  for (let i = steps; i >= 0; i--) upperHalf.lineTo(midPts[i][0], midPts[i][1]);
-  upperHalf.closePath();
-  c.fillStyle = style.foldLight;
-  c.fill(upperHalf);
-
-  const lowerHalf = new Path2D();
-  lowerHalf.moveTo(startX - 2, ANCHOR_Y);
-  for (let i = 0; i <= steps; i++) lowerHalf.lineTo(midPts[i][0], midPts[i][1]);
-  for (let i = steps; i >= 0; i--) lowerHalf.lineTo(botPts[i][0], botPts[i][1] + 2);
-  lowerHalf.closePath();
-  c.fillStyle = style.foldDark;
-  c.fill(lowerHalf);
-
-  // Subtle translucent backlit edge glow (inner stroke along the ruffled contour).
-  c.strokeStyle = style.rimGlow;
-  c.lineWidth = style.surface ? 2.4 : 1.8;
-  c.stroke(bladePath);
-
-  // Longitudinal sheen ribbon & crisp midrib vein.
-  c.strokeStyle = style.sheen;
-  c.lineCap = 'round';
-  c.lineWidth = style.surface ? 2.8 : 2.0;
-  c.beginPath();
-  for (let i = 0; i <= 14; i++) {
-    const u = 0.06 + (i / 14) * 0.78;
-    const x = startX + u * span;
-    const y = ANCHOR_Y + spineY(u) - 3.0 * Math.sin(u * Math.PI);
-    if (i === 0) c.moveTo(x, y);
-    else c.lineTo(x, y);
-  }
-  c.stroke();
-
+  // 3. Single crisp flat half-tone facet along the sunlit upper side of the blade.
   if (style.surface) {
-    // Crisp central midrib.
-    c.lineWidth = 1.1;
-    c.beginPath();
-    for (let i = 0; i <= 14; i++) {
-      const u = 0.03 + (i / 14) * 0.78;
-      const x = startX + u * span;
-      const y = ANCHOR_Y + spineY(u);
-      if (i === 0) c.moveTo(x, y);
-      else c.lineTo(x, y);
-    }
-    c.stroke();
-
-    // Subtle corrugated leaf wrinkles across the strap.
-    c.lineWidth = 0.95;
-    c.globalAlpha = 0.48;
-    c.beginPath();
-    for (let k = 1; k <= 9; k++) {
-      const u = 0.09 + k * 0.09;
-      const x = startX + u * span;
-      const y = ANCHOR_Y + spineY(u);
-      const h = 7.4 * Math.sin(u * Math.PI);
-      c.moveTo(x - 3, y - h * 0.72);
-      c.lineTo(x + 4, y + h * 0.66);
-    }
-    c.stroke();
-
-    // Sun-bleached pale mineral/bryozoan mottling on sunlit dry surface variants (as in reference photo).
-    if (style.mottleColor && (variant === 0 || variant === 2 || variant === 3)) {
-      c.globalAlpha = 0.36 * (0.35 + 0.65 * style.day);
-      c.fillStyle = style.mottleColor;
-      const patches: readonly [number, number, number, number][] = [
-        [0.24, -2.2, 6.2, 2.4],
-        [0.44, 1.8, 8.0, 2.8],
-        [0.64, -1.4, 5.4, 2.0],
-        [0.78, 0.8, 4.2, 1.6],
-      ];
-      for (const [pu, pyOff, rx, ry] of patches) {
-        const px = startX + pu * span;
-        const py = ANCHOR_Y + spineY(pu) + pyOff;
-        c.beginPath();
-        c.ellipse(px, py, rx, ry, (variant - 1) * 0.14, 0, TAU);
-        c.fill();
-      }
-    }
-  }
-  c.restore();
-
-  // Crisp subtle wet edge definition on surface blades.
-  if (style.surface) {
-    c.strokeStyle = style.edgeStroke;
-    c.lineWidth = 1.05;
-    c.stroke(bladePath);
+    c.save();
+    c.clip(bladePath);
+    const { topPts, midPts } = sampleOutline(0, 0);
+    const upperHalf = new Path2D();
+    upperHalf.moveTo(startX - 2, ANCHOR_Y);
+    for (let i = 0; i <= steps; i++) upperHalf.lineTo(topPts[i][0], topPts[i][1] - 2);
+    for (let i = steps; i >= 0; i--) upperHalf.lineTo(midPts[i][0], midPts[i][1]);
+    upperHalf.closePath();
+    c.fillStyle = style.foldLight;
+    c.fill(upperHalf);
+    c.restore();
   }
 
-  // 4. Pedicel stem from stipe anchor into the pear gas bladder.
+  // 4. Clean short pedicel stem from stipe into the gas bladder.
   c.strokeStyle = style.stipeColor;
-  c.lineWidth = 2.4;
+  c.lineWidth = 2.0;
   c.lineCap = 'round';
   c.beginPath();
   c.moveTo(ANCHOR_X - 1, ANCHOR_Y);
   c.lineTo(14, ANCHOR_Y);
   c.stroke();
 
-  // 5. Pear-shaped pneumatocyst with radial honey-gold gradient & bright specular dot.
-  const bPath = new Path2D();
-  bPath.moveTo(11, ANCHOR_Y);
-  bPath.bezierCurveTo(14, ANCHOR_Y - 5.3, 23, ANCHOR_Y - 5.5, 26, ANCHOR_Y);
-  bPath.bezierCurveTo(23, ANCHOR_Y + 5.5, 14, ANCHOR_Y + 5.3, 11, ANCHOR_Y);
-  bPath.closePath();
-
-  const bGrad = c.createRadialGradient(18, ANCHOR_Y - 1.6, 1.0, 18.5, ANCHOR_Y + 0.5, 8.5);
-  bGrad.addColorStop(0, style.bladderCore);
-  bGrad.addColorStop(0.62, style.bladderBody);
-  bGrad.addColorStop(1, style.bladderRim);
-  c.fillStyle = bGrad;
-  c.fill(bPath);
-
-  if (style.surface) {
-    c.strokeStyle = style.edgeStroke;
-    c.lineWidth = 0.85;
-    c.stroke(bPath);
-    c.fillStyle = style.bladderSpec;
-    c.beginPath();
-    c.ellipse(18.2, ANCHOR_Y - 1.8, 3.0, 1.3, -0.15, 0, TAU);
-    c.fill();
-  }
+  // 5. Simple flat teardrop pneumatocyst bulb (no outline or specular noise).
+  c.fillStyle = style.bladderFill;
+  c.beginPath();
+  c.moveTo(12, ANCHOR_Y);
+  c.bezierCurveTo(15, ANCHOR_Y - 4.4, 22, ANCHOR_Y - 4.5, 25, ANCHOR_Y);
+  c.bezierCurveTo(22, ANCHOR_Y + 4.5, 15, ANCHOR_Y + 4.4, 12, ANCHOR_Y);
+  c.closePath();
+  c.fill();
 
   return canvas;
 }
@@ -364,12 +241,12 @@ function buildSpriteSet(baseHue: number, day: number, world: WaterWorld): FrondS
   const satScale = 0.42 + 0.58 * day;
   const lightScale = 0.3 + 0.7 * day;
 
-  const stipeCol = `hsl(${baseHue - 6 + nightHueShift} ${52 * satScale}% ${28 * lightScale}%)`;
-  const rimCol = `rgba(8, 22, 16, ${0.18 + 0.14 * day})`;
+  const stipeCol = `hsl(${baseHue - 4 + nightHueShift} ${46 * satScale}% ${30 * lightScale}%)`;
+  const rimCol = `rgba(8, 22, 16, ${0.15 + 0.12 * day})`;
 
   const tiers: HTMLCanvasElement[][] = [];
 
-  // Tiers 0..2: submerged depth-tinted columns with warm-base -> cool-tip underwater gradients.
+  // Tiers 0..2: submerged depth-tinted columns with subtle warm-base -> cool-tip underwater gradient.
   const subSpecs: readonly [RGB, RGB, number][] = [
     [SUBMERGED_DEEP_BASE, SUBMERGED_DEEP_TIP, 0.8],
     [SUBMERGED_MID_BASE, SUBMERGED_MID_TIP, 0.5],
@@ -388,84 +265,59 @@ function buildSpriteSet(baseHue: number, day: number, world: WaterWorld): FrondS
     const cTip = world.tintForDepth(tipRgb, Math.min(0.95, z + 0.12));
     const subStyle: FrondStyle = {
       surface: false,
-      sunlit: false,
-      day,
       gradStops: [cBase, cMid, cTip],
-      foldLight: `rgba(210, 245, 220, ${0.07 * (0.4 + 0.6 * day)})`,
-      foldDark: 'rgba(4, 22, 24, 0.12)',
-      sheen: `rgba(210, 240, 215, ${0.09 * (0.4 + 0.6 * day)})`,
-      rimGlow: `rgba(170, 225, 200, ${0.08 * (0.4 + 0.6 * day)})`,
-      edgeStroke: cTip,
-      mottleColor: null,
-      bladderCore: cBase,
-      bladderBody: cMid,
-      bladderRim: cTip,
-      bladderSpec: 'rgba(210, 240, 215, 0.12)',
+      foldLight: 'rgba(0,0,0,0)',
+      bladderFill: cBase,
       stipeColor: cMid,
       rimShadow: null,
     };
     tiers.push(VARIANTS.map((v) => bakeSingleFrond(v, subStyle)));
   }
 
-  // Tiers 3..5: floating surface canopy with rich base-to-tip gradients:
-  // 3 = dark wet umber-bronze, 4 = warm golden-olive, 5 = sunlit pale straw-ochre (with mottling).
-  const surfConfigs: readonly {
-    sunlit: boolean;
-    stops: readonly [[number, number, number], [number, number, number], [number, number, number]];
-    edgeHsl: readonly [number, number, number];
-    mottle: string | null;
-  }[] = [
-    {
-      sunlit: false,
-      stops: [
-        [baseHue + 3, 44, 24],
-        [baseHue + 6, 42, 30],
-        [baseHue + 12, 36, 22],
-      ],
-      edgeHsl: [baseHue + 10, 36, 15],
-      mottle: null,
-    },
-    {
-      sunlit: false,
-      stops: [
-        [baseHue - 2, 52, 34],
-        [baseHue + 1, 50, 41],
-        [baseHue + 6, 44, 34],
-      ],
-      edgeHsl: [baseHue + 5, 42, 23],
-      mottle: null,
-    },
-    {
-      sunlit: true,
-      stops: [
-        [baseHue - 5, 56, 46],
-        [baseHue - 4, 54, 57],
-        [baseHue - 2, 46, 63],
-      ],
-      edgeHsl: [baseHue + 2, 44, 34],
-      mottle: `hsl(${baseHue - 2 + nightHueShift} ${36 * satScale}% ${78 * lightScale}%)`,
-    },
-  ];
-
+  // Tiers 3..5: clean flat-vector surface palette (wet olive-amber -> warm ochre -> sunlit golden-ochre).
   const hslStr = ([h, s, l]: readonly [number, number, number]) =>
     `hsl(${h + nightHueShift} ${s * satScale}% ${l * lightScale}%)`;
+
+  const surfConfigs: readonly {
+    stops: readonly [[number, number, number], [number, number, number], [number, number, number]];
+    bladder: readonly [number, number, number];
+    foldAlpha: number;
+  }[] = [
+    {
+      stops: [
+        [baseHue + 6, 42, 28],
+        [baseHue + 9, 40, 34],
+        [baseHue + 13, 36, 27],
+      ],
+      bladder: [baseHue - 6, 62, 46],
+      foldAlpha: 0.1,
+    },
+    {
+      stops: [
+        [baseHue - 1, 50, 37],
+        [baseHue + 2, 48, 43],
+        [baseHue + 6, 44, 37],
+      ],
+      bladder: [baseHue - 8, 68, 52],
+      foldAlpha: 0.12,
+    },
+    {
+      stops: [
+        [baseHue - 5, 56, 47],
+        [baseHue - 4, 54, 55],
+        [baseHue - 2, 48, 60],
+      ],
+      bladder: [baseHue - 10, 74, 58],
+      foldAlpha: 0.14,
+    },
+  ];
 
   for (const cfg of surfConfigs) {
     const surfStyle: FrondStyle = {
       surface: true,
-      sunlit: cfg.sunlit,
-      day,
       gradStops: [hslStr(cfg.stops[0]), hslStr(cfg.stops[1]), hslStr(cfg.stops[2])],
-      foldLight: `rgba(255, 246, 205, ${(cfg.sunlit ? 0.18 : 0.12) * (0.35 + 0.65 * day)})`,
-      foldDark: `rgba(12, 24, 14, ${cfg.sunlit ? 0.11 : 0.16})`,
-      sheen: `hsla(${baseHue - 6 + nightHueShift}, ${60 * satScale}%, ${70 * lightScale}%, ${0.18 + 0.16 * day})`,
-      rimGlow: `hsla(${baseHue - 10 + nightHueShift}, ${72 * satScale}%, ${68 * lightScale}%, ${(cfg.sunlit ? 0.24 : 0.15) * (0.35 + 0.65 * day)})`,
-      edgeStroke: `hsla(${cfg.edgeHsl[0] + nightHueShift}, ${cfg.edgeHsl[1] * satScale}%, ${cfg.edgeHsl[2] * lightScale}%, 0.46)`,
-      mottleColor: cfg.mottle,
-      bladderCore: hslStr([baseHue - 10, 82, 66]),
-      bladderBody: hslStr([baseHue - 8, 76, 50]),
-      bladderRim: hslStr([baseHue - 2, 60, 30]),
-      bladderSpec: `hsla(${baseHue - 12 + nightHueShift}, ${75 * satScale}%, ${88 * lightScale}%, ${0.48 + 0.44 * day})`,
+      foldLight: `rgba(255, 248, 210, ${cfg.foldAlpha * (0.35 + 0.65 * day)})`,
+      bladderFill: hslStr(cfg.bladder),
       stipeColor: stipeCol,
       rimShadow: rimCol,
     };
@@ -1196,22 +1048,16 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
             }
           }
 
-          // Crisp golden-amber vine stipes ON TOP of the blades linking the pear gas bladders.
+          // Clean single-stroke flat-vector stipe linking the surface fronds.
           ctx2d.setTransform(dpr, 0, 0, dpr, 0, 0);
           const nightHueShift = (1 - day) * 44;
           const satScale = 0.42 + 0.58 * day;
           const lightScale = 0.3 + 0.7 * day;
           ctx2d.lineCap = 'round';
           ctx2d.lineJoin = 'round';
-
-          ctx2d.globalAlpha = weight * 0.72;
-          ctx2d.strokeStyle = `hsl(${baseHue + 4 + nightHueShift} ${36 * satScale}% ${16 * lightScale}%)`;
-          ctx2d.lineWidth = 3.0;
-          ctx2d.stroke(allSurfStipes);
-
-          ctx2d.globalAlpha = weight * 0.95;
-          ctx2d.strokeStyle = `hsl(${baseHue - 8 + nightHueShift} ${66 * satScale}% ${44 * lightScale}%)`;
-          ctx2d.lineWidth = 1.7;
+          ctx2d.globalAlpha = weight * 0.92;
+          ctx2d.strokeStyle = `hsl(${baseHue - 4 + nightHueShift} ${50 * satScale}% ${34 * lightScale}%)`;
+          ctx2d.lineWidth = 1.9;
           ctx2d.stroke(allSurfStipes);
 
           utx.restore();
