@@ -64,32 +64,39 @@ const REEF_RAMP_TRANSITIONS = {
   hi: [0.35, 0.7, 1.0] as const,
 };
 
-export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstance {
-  const heading = Math.random() * Math.PI * 2;
-  const dir: [number, number] = [Math.cos(heading), Math.sin(heading)];
-  const seed: [number, number] = [Math.random() * 100, Math.random() * 100];
-  const composed = composeBenthos(spec.benthos, CELL);
-  const swell = placeReefSwell(dir);
+export interface SurfBenthosOptions {
+  /** Include 2D breaking-surf spray flecks & goo blur (default true; disable in kelp forests to keep WebGL rock surf without heavy spray particles). */
+  spray?: boolean;
+}
 
-  const frag = PRELUDE + '\n#define USE_SURF\n#define USE_BENTHOS\n' + SURF_GLSL + WATER;
-  const floorProg = cachedProgram(ctx.slots.floor.gl, frag, WATER_SHADER_UNIFORMS);
-  const surfProg = cachedProgram(ctx.slots.surface.gl, frag, WATER_SHADER_UNIFORMS);
+export function createSurfBenthosBiomeWith(opts: SurfBenthosOptions = {}) {
+  const enableSpray = opts.spray !== false;
+  return (ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstance => {
+    const heading = Math.random() * Math.PI * 2;
+    const dir: [number, number] = [Math.cos(heading), Math.sin(heading)];
+    const seed: [number, number] = [Math.random() * 100, Math.random() * 100];
+    const composed = composeBenthos(spec.benthos, CELL);
+    const swell = placeReefSwell(dir);
 
-  const floorGl = ctx.slots.floor.gl;
-  const surfGl = ctx.slots.surface.gl;
-  const benthosTex: Target = createTarget(floorGl);
-  const bumpTex: Target = createTarget(floorGl);
-  const floorSurfTex = floorGl.createTexture()!;
-  const surfSurfTex = surfGl.createTexture()!;
+    const frag = PRELUDE + '\n#define USE_SURF\n#define USE_BENTHOS\n' + SURF_GLSL + WATER;
+    const floorProg = cachedProgram(ctx.slots.floor.gl, frag, WATER_SHADER_UNIFORMS);
+    const surfProg = cachedProgram(ctx.slots.surface.gl, frag, WATER_SHADER_UNIFORMS);
 
-  let area: [number, number] = [0, 0];
-  let heights: { data: Uint8ClampedArray; w: number; h: number } | null = null;
-  let grid: SurfGrid | null = null;
-  let gridKey = '';
-  let benthosHabitats: Habitat[] = [];
-  let habitats: Habitat[] = [];
+    const floorGl = ctx.slots.floor.gl;
+    const surfGl = ctx.slots.surface.gl;
+    const benthosTex: Target = createTarget(floorGl);
+    const bumpTex: Target = createTarget(floorGl);
+    const floorSurfTex = floorGl.createTexture()!;
+    const surfSurfTex = surfGl.createTexture()!;
 
-  const flecks = createSpray(swell, () => grid, 0, false);
+    let area: [number, number] = [0, 0];
+    let heights: { data: Uint8ClampedArray; w: number; h: number } | null = null;
+    let grid: SurfGrid | null = null;
+    let gridKey = '';
+    let benthosHabitats: Habitat[] = [];
+    let habitats: Habitat[] = [];
+
+    const flecks = enableSpray ? createSpray(swell, () => grid, 0, false) : null;
 
   const world = createWaterWorld({
     optics: spec.optics,
@@ -130,7 +137,7 @@ export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec)
   );
 
   const resize = (slots: RenderSlots) => {
-    flecks.resize();
+    flecks?.resize();
     benthosHabitats = composed.getHabitats(stage.h);
     habitats = benthosHabitats;
 
@@ -229,7 +236,7 @@ export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec)
         fl.step(dt, t, world);
         fl.draw(slots, t, weight, day, world);
       }
-      if (flecks.draw(slots.particles, slots.sky, slots.goo?.ctx ?? null, t, weight, day)) {
+      if (flecks && flecks.draw(slots.particles, slots.sky, slots.goo?.ctx ?? null, t, weight, day)) {
         slots.markUsed('particles');
         slots.markUsed('sky');
         if (slots.goo) slots.markUsed('goo');
@@ -245,7 +252,10 @@ export function createSurfBenthosBiome(ctx: BiomeCreateContext, spec: BiomeSpec)
       surfGl.deleteTexture(surfSurfTex);
     },
   };
+  };
 }
+
+export const createSurfBenthosBiome = createSurfBenthosBiomeWith({ spray: true });
 
 export const reefBiome = defineBiome({
   id: 'reef',

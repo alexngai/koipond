@@ -198,8 +198,9 @@ export function startRuntime(opts: RuntimeOptions) {
     surfaceCanvas.width = Math.max(1, Math.round(stage.w * surfaceScale));
     surfaceCanvas.height = Math.max(1, Math.round(stage.h * surfaceScale));
 
-    // Scale shared 2D + goo layers smoothly with adaptive quality instead of pinning at 1.5x DPR.
-    dpr2d = surfaceScale;
+    // Cap shared 2D + goo layers at 1x CSS px (scaling lower with adaptive quality) to keep
+    // high-DPI compositing and Canvas2D fill rates light.
+    dpr2d = Math.min(surfaceScale, 1);
     for (const slot of ['understory', 'canopy', 'particles', 'sky'] as const) {
       if (allocated2D[slot]) {
         size2D(slot);

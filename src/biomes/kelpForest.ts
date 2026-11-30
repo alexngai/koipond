@@ -4,7 +4,7 @@
 import { benthos } from '../benthos/index';
 import { flora } from '../flora/index';
 import { species } from '../fauna/species';
-import { createSurfBenthosBiome } from './reef';
+import { createSurfBenthosBiomeWith } from './reef';
 import { defineBiome } from './types';
 
 export const KELP_FOREST_OPTICS = {
@@ -46,7 +46,7 @@ export const kelpForestBiome = defineBiome({
   benthos: [benthos.rockOutcrops({ density: 1.85, sizeRange: [0.2, 0.46] })],
   flora: [
     flora.seagrass({ density: 0.9 }),
-    flora.kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [10, 16], reach: [95, 175], tension: 0.22 }),
+    flora.kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [7, 11], reach: [110, 195], tension: 0.22 }),
   ],
   fauna: [
     { species: species.garibaldi, mode: 'resident', habitat: 'canopy', minHabitatRadius: 60, count: [2, 4] },
@@ -54,5 +54,5 @@ export const kelpForestBiome = defineBiome({
     { species: species.leopardShark, mode: 'solitary', count: [2, 3], depthRange: [0.6, 0.8] },
     { species: species.humpbackWhale, mode: 'visitor', count: 1, every: [65, 130], initialDelay: [12, 24] },
   ],
-  create: createSurfBenthosBiome,
+  create: createSurfBenthosBiomeWith({ spray: false }),
 });
