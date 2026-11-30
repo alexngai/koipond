@@ -163,6 +163,9 @@ export function startRuntime(opts: RuntimeOptions) {
     get surfaceScale() {
       return surfaceScale;
     },
+    get glints() {
+      return glintsImg;
+    },
     markUsed(slot: Shared2DSlot | 'goo') {
       used[slot] = true;
     },
@@ -270,9 +273,20 @@ export function startRuntime(opts: RuntimeOptions) {
     const glintPasses: GlintPassInput[] = [];
     for (const entry of live) {
       if (entry.weight < 0.003) continue;
-      entry.instance.draw(slots, t, dt, entry.weight, day);
       const gp = entry.instance.glintPass(entry.weight);
       if (gp) glintPasses.push(gp);
+    }
+    if (glintsRenderer && quality.now.glints && glintPasses.length) {
+      const cw = Math.max(1, Math.ceil((stage.w * stage.zoom) / 2));
+      const ch = Math.max(1, Math.ceil((stage.h * stage.zoom) / 2));
+      glintsImg = glintsRenderer.draw(cw, ch, (CELL * stage.zoom) / 2, t, day, glintPasses);
+    } else {
+      glintsImg = undefined;
+    }
+
+    for (const entry of live) {
+      if (entry.weight < 0.003) continue;
+      entry.instance.draw(slots, t, dt, entry.weight, day);
     }
 
     if (used.goo && gooAllocated) gooPipe?.draw();
@@ -300,14 +314,6 @@ export function startRuntime(opts: RuntimeOptions) {
       gooCanvas.height = 1;
       gooAllocated = false;
       idleFrames.goo = 0;
-    }
-
-    if (glintsRenderer && quality.now.glints && glintPasses.length) {
-      const cw = Math.max(1, Math.ceil((stage.w * stage.zoom) / 2));
-      const ch = Math.max(1, Math.ceil((stage.h * stage.zoom) / 2));
-      glintsImg = glintsRenderer.draw(cw, ch, (CELL * stage.zoom) / 2, t, day, glintPasses);
-    } else {
-      glintsImg = undefined;
     }
   };
 

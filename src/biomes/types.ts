@@ -27,6 +27,8 @@ export interface RenderSlots {
   readonly dpr2d: number;
   readonly floorScale: number;
   readonly surfaceScale: number;
+  /** Half-resolution WebGL caustic glints for compositing onto submerged flora (undefined when quality disables glints). */
+  readonly glints?: ImageBitmap | HTMLCanvasElement;
   /** Signals that a shared canvas was drawn into this frame so it stays visible. */
   markUsed(slot: Shared2DSlot | 'goo'): void;
 }

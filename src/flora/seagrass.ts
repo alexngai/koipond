@@ -139,9 +139,6 @@ export function seagrass(opts: SeagrassOptions = {}): FloraSpec {
 
           ctx2d.lineCap = 'round';
           ctx2d.lineWidth = 2.4;
-          ctx2d.globalAlpha = weight * 0.18;
-          ctx2d.strokeStyle = 'rgb(4, 18, 16)';
-          ctx2d.stroke(shadow);
 
           const satScale = 0.52 + 0.48 * day;
           const lightScale = 0.35 + 0.65 * day;
@@ -156,6 +153,11 @@ export function seagrass(opts: SeagrassOptions = {}): FloraSpec {
             ctx2d.strokeStyle = `hsl(${h} ${s * satScale}% ${l * lightScale}%)`;
             ctx2d.stroke(paths[i]);
           }
+
+          ctx2d.globalCompositeOperation = 'destination-over';
+          ctx2d.globalAlpha = weight * 0.18;
+          ctx2d.strokeStyle = 'rgb(4, 18, 16)';
+          ctx2d.stroke(shadow);
           ctx2d.restore();
           slots.markUsed('understory');
         },
