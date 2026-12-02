@@ -215,8 +215,8 @@ Flora runs every water tick (`30fps`), reading `world.velocity`, `world.surface`
   - `submergedRatio`: `0..0.7` fraction of juvenile submerged-only upright stalks (default `0.34`)
   - `hue`: base upper-canopy hue in degrees (default `46`, Pacific kelp amber-olive)
   - `density`: grove density multiplier (default `1`)
-- **`flora.seagrass(opts?)`** — swaying eelgrass meadows in sandy open patches on `understory`.
-  - `density` (default `1`), `length` (`[24, 44]`), `hue` (default `138`)
+- **`flora.seagrass(opts?)`** — lush, stylized flat-vector eelgrass meadows (~25% seabed coverage) built from shadowed multi-lobe cushions, 3 parallax depth shells of staggered sheaf sprites with travelling "monami" wave ripples, and loose perimeter wisps on `understory`.
+  - `density` (default `1`), `length` (`[66, 102]`), `hue` (default `138`)
 - **`flora.lilies()`** — floating pond lily pads, pink/white blossoms, and gentle rain ripples on `canopy`.
 
 ### Authoring a Custom `FloraSpec`

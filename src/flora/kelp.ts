@@ -1195,10 +1195,10 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
           }
           utx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-          // Single-pass WebGL caustic glints reflected across submerged kelp leaves & seagrass.
+          // Single-pass WebGL caustic glints reflected across submerged kelp leaves & deep seagrass.
           if (slots.glints) {
             utx.globalCompositeOperation = 'source-atop';
-            utx.globalAlpha = weight * (0.42 + 0.34 * day);
+            utx.globalAlpha = weight * (0.24 + 0.24 * day);
             utx.drawImage(slots.glints, 0, 0, world.width, world.height);
           }
 
