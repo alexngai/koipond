@@ -397,7 +397,9 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
     htx.clearRect(0, 0, w, h);
 
     let deepUsed = false;
+    let anyShadow = false;
     let glintAlpha = 0;
+    let deepGlintWeight = 0;
     let totalWeight = 0;
 
     for (const entry of live) {
@@ -410,8 +412,10 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
 
       const world = entry.world;
       const lookCfg = (world.optics.faunaLook ?? DEFAULT_FAUNA_LOOK)[day ? 'day' : 'night'];
+      const shScale = world.optics.shadowAlpha ?? 1;
       grader.setLook(lookCfg.vivid, lookCfg.light);
       glintAlpha += lookCfg.glintAlpha * entry.weight;
+      deepGlintWeight += (world.optics.deepGlintScale ?? 0.5) * entry.weight;
       totalWeight += entry.weight;
 
       const emitRing = (ring: Omit<SurfaceRing, 'age'>) => {
@@ -460,7 +464,9 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
         ? (p: Vec2) => ({ x: p.x, y: p.y + world.surface(p.x, p.y, nowSec).elevation })
         : undefined;
 
-      mtx.globalAlpha = htx.globalAlpha = entry.weight;
+      const drawShadows = shScale > 0.005;
+      mtx.globalAlpha = entry.weight;
+      htx.globalAlpha = entry.weight * shScale;
       if (deepAllocated) dtx.globalAlpha = entry.weight;
       for (const c of ordered) {
         const isDeep = c.z >= DEEP_SPLIT_Z;
@@ -481,18 +487,21 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
           color: colorFn,
         });
 
-        // Unified blurred shadow silhouette offset by depth z & local bathymetry.
-        const off = world.shadowOffset(c.x, c.y, c.z);
-        htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, off.x * SHADOW.scale, off.y * SHADOW.scale);
-        c.species.rig.draw({
-          ctx: htx,
-          creature: c,
-          world,
-          grader,
-          shadowPass: true,
-          lift: liftFn,
-          color: () => '#000',
-        });
+        // Unified blurred shadow silhouette offset by depth z & local bathymetry (skipped in bottomless water).
+        if (drawShadows) {
+          anyShadow = true;
+          const off = world.shadowOffset(c.x, c.y, c.z);
+          htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, off.x * SHADOW.scale, off.y * SHADOW.scale);
+          c.species.rig.draw({
+            ctx: htx,
+            creature: c,
+            world,
+            grader,
+            shadowPass: true,
+            lift: liftFn,
+            color: () => '#000',
+          });
+        }
       }
 
       // Surfacing blowhole rings & mist puffs (e.g. whales ascending near z = 0).
@@ -534,28 +543,31 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
       deepIdleFrames = 0;
     }
 
-    // Blurred shadow pass.
+    // Blurred shadow pass (skipped completely in bottomless pelagic biomes).
     stx.clearRect(0, 0, shadows.width, shadows.height);
-    if (blurs) stx.filter = `blur(${SHADOW.blur * SHADOW.scale}px)`;
-    stx.drawImage(shapes, 0, 0);
-    if (blurs) stx.filter = 'none';
-    stx.globalCompositeOperation = 'source-in';
-    stx.fillStyle = `rgba(0, 0, 0, ${SHADOW.alpha})`;
-    stx.fillRect(0, 0, shadows.width, shadows.height);
-    stx.globalCompositeOperation = 'source-over';
+    if (anyShadow) {
+      if (blurs) stx.filter = `blur(${SHADOW.blur * SHADOW.scale}px)`;
+      stx.drawImage(shapes, 0, 0);
+      if (blurs) stx.filter = 'none';
+      stx.globalCompositeOperation = 'source-in';
+      stx.fillStyle = `rgba(0, 0, 0, ${SHADOW.alpha})`;
+      stx.fillRect(0, 0, shadows.width, shadows.height);
+      stx.globalCompositeOperation = 'source-over';
+    }
 
     // Caustic glints composited onto mid and deep fauna.
     if (bridge.glints) {
       const gAlpha = totalWeight > 0 ? glintAlpha / totalWeight : 1;
+      const dScale = totalWeight > 0 ? deepGlintWeight / totalWeight : 0.5;
       mtx.globalCompositeOperation = 'source-atop';
       mtx.globalAlpha = gAlpha;
       mtx.drawImage(bridge.glints, 0, 0, w, h);
       mtx.globalAlpha = 1;
       mtx.globalCompositeOperation = 'source-over';
 
-      if (deepUsed) {
+      if (deepUsed && dScale > 0.005) {
         dtx.globalCompositeOperation = 'source-atop';
-        dtx.globalAlpha = gAlpha * 0.5;
+        dtx.globalAlpha = gAlpha * dScale;
         dtx.drawImage(bridge.glints, 0, 0, w, h);
         dtx.globalAlpha = 1;
         dtx.globalCompositeOperation = 'source-over';

@@ -78,7 +78,11 @@ export interface BiomeSpecInput {
 
 export interface BiomeOverrides {
   id?: string;
-  optics?: Partial<Omit<WaterOptics, 'caustics'>> & { caustics?: Partial<WaterOptics['caustics']> };
+  optics?: Partial<Omit<WaterOptics, 'caustics' | 'lightRays' | 'surfaceSheen'>> & {
+    caustics?: Partial<WaterOptics['caustics']>;
+    lightRays?: Partial<NonNullable<WaterOptics['lightRays']>>;
+    surfaceSheen?: Partial<NonNullable<WaterOptics['surfaceSheen']>>;
+  };
   depthMode?: 'directional' | 'noise';
   rampTransitions?: BiomeSpecInput['rampTransitions'];
   benthos?: readonly BenthicStamp[];
@@ -100,6 +104,12 @@ export function mergeOptics(base: WaterOptics, patch?: BiomeOverrides['optics'])
     ...base,
     ...patch,
     caustics: patch.caustics ? { ...base.caustics, ...patch.caustics } : base.caustics,
+    lightRays: patch.lightRays
+      ? { strength: base.lightRays?.strength ?? 0, ...base.lightRays, ...patch.lightRays }
+      : base.lightRays,
+    surfaceSheen: patch.surfaceSheen
+      ? { strength: base.surfaceSheen?.strength ?? 0, ...base.surfaceSheen, ...patch.surfaceSheen }
+      : base.surfaceSheen,
     faunaLook: patch.faunaLook ?? base.faunaLook,
   };
 }

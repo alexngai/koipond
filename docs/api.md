@@ -36,7 +36,7 @@ pond?.destroy();               // stop animation loops, release WebGL contexts, 
 | `'stream'` | `biomes.stream` | Procedural pebbles & boulders, curl-advected foam, maple leaves, bubbles, salmon in boulder lees |
 | `'beach'` | `biomes.beach` | 3/4-tilt breaking waves, swash, goo foam, crag rocks, crab & gulls, refracted sea-bound fish |
 | `'kelp-forest'` | `biomes.kelpForest` | Rocky outcrops, 3D multi-strand giant kelp beds, seagrass, garibaldi, leopard sharks, visiting humpback whale |
-| `'pelagic'` | `biomes.pelagic` | Open blue water with schooling baitfish and visiting mantas, eagle rays, whale sharks, humpback whales & orcas |
+| `'pelagic'` | `biomes.pelagic` | Bottomless open ocean with volumetric light rays, surface sky-sheen bands & glints, zero seabed shadows, schooling baitfish, mantas, eagle rays, whale sharks, humpback whales & orcas |
 
 *(Legacy scene alias `'ocean'` resolves to `biomes.reef` for backwards compatibility.)*
 

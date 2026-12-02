@@ -164,6 +164,12 @@ export const WATER_SHADER_UNIFORMS = [
   'u_causticNight',
   'u_causticFloorDay',
   'u_causticFloorNight',
+  'u_rayParams',
+  'u_rayDay',
+  'u_rayNight',
+  'u_sheenParams',
+  'u_sheenDay',
+  'u_sheenNight',
   'u_tallest',
   'u_benthos',
   'u_benthosBump',
@@ -202,6 +208,16 @@ export function setOpticsUniforms(
   const fn = optics.floorCausticNight ?? [1.0, 1.0];
   gl.uniform2f(u.u_causticFloorDay, fd[0], fd[1]);
   gl.uniform2f(u.u_causticFloorNight, fn[0], fn[1]);
+
+  const rays = optics.lightRays;
+  gl.uniform3f(u.u_rayParams, rays?.strength ?? 0, rays?.scale ?? 1.45, rays?.speed ?? 0.26);
+  gl.uniform3f(u.u_rayDay, ...(rays?.dayColor ?? [0.36, 0.78, 0.98]));
+  gl.uniform3f(u.u_rayNight, ...(rays?.nightColor ?? [0.16, 0.34, 0.56]));
+
+  const sh = optics.surfaceSheen;
+  gl.uniform4f(u.u_sheenParams, sh?.strength ?? 0, sh?.glint ?? 0, sh?.scale ?? 0.48, sh?.speed ?? 0.32);
+  gl.uniform3f(u.u_sheenDay, ...(sh?.dayColor ?? [0.84, 0.95, 1.0]));
+  gl.uniform3f(u.u_sheenNight, ...(sh?.nightColor ?? [0.42, 0.58, 0.78]));
 }
 
 const GLINT_UNIFORMS = [

@@ -64,6 +64,34 @@ export interface CausticSpec {
   depthFade?: readonly [number, number];
 }
 
+export interface SurfaceSheenSpec {
+  /** Intensity of broad sky-reflection swell bands across the water surface (0..1, default 0). */
+  strength: number;
+  /** Intensity of subtle crisp specular sun/moon glints on swell crests (0..1, default 0). */
+  glint?: number;
+  /** Swell wavelength frequency in cells (default 0.48 — broad open-ocean swells). */
+  scale?: number;
+  /** Drift / animation speed (default 0.32). */
+  speed?: number;
+  /** Sky sheen RGB tint (0-1) by day (default [0.84, 0.95, 1.0]). */
+  dayColor?: RGB01;
+  /** Sky sheen RGB tint (0-1) by night (default [0.42, 0.58, 0.78]). */
+  nightColor?: RGB01;
+}
+
+export interface LightRaySpec {
+  /** Volumetric descending light-shaft intensity fading into depth (0..1, default 0). */
+  strength: number;
+  /** Shaft frequency across the sunlit axis (default 1.45). */
+  scale?: number;
+  /** Shimmer / drift speed (default 0.26). */
+  speed?: number;
+  /** Ray RGB tint (0-1) by day (default [0.36, 0.78, 0.98]). */
+  dayColor?: RGB01;
+  /** Ray RGB tint (0-1) by night (default [0.16, 0.34, 0.56]). */
+  nightColor?: RGB01;
+}
+
 export interface DepthStop {
   at: number; // 0 (shallow) .. 1 (deep)
   color: RGB01;
@@ -81,6 +109,14 @@ export interface WaterOptics {
   /** Floor caustic brightness range [shallow, deep] by day and night. */
   floorCausticDay?: readonly [number, number];
   floorCausticNight?: readonly [number, number];
+  /** Multiplier on seabed drop-shadows cast by fauna (1 = shallow seabed, 0 = bottomless pelagic; default 1). */
+  shadowAlpha?: number;
+  /** Multiplier on caustic glints over deep (z >= 0.55) fauna (default 0.5; lower in pelagic so deep silhouettes stay dark). */
+  deepGlintScale?: number;
+  /** Optional volumetric descending light rays drawn behind fauna and fading out into the depths. */
+  lightRays?: LightRaySpec;
+  /** Optional surface sky-sheen bands & subtle specular glints drawn over fauna (usable on any biome!). */
+  surfaceSheen?: SurfaceSheenSpec;
   /** Fauna color grading by day and night ({ vivid, light }). */
   faunaLook?: {
     day: { vivid: number; light: number; glintAlpha: number };
