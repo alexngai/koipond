@@ -452,6 +452,7 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
         initFlow: { dx: number; dy: number; strength: number },
         bedDriftAngle: number,
         radialHint: number,
+        bedPhase: number,
       ): KelpStrand => {
         // Node count scales smoothly with strand length so short crown strands & long leader streamers keep cohesive blade spacing.
         const nodeCount = surface
@@ -461,38 +462,39 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
 
         const flowAng = Math.atan2(initFlow.dy, initFlow.dx);
         // Upright submerged column rises almost vertically with gentle 3D lean.
-        const columnAngle = lerpAngle(radialHint + rand(-0.6, 0.6), flowAng, initFlow.strength * (0.18 + 0.45 * tension));
-        // Floating strands fan loosely off the holdfast (~±34°) then braid & meander together downstream.
-        const raftSpread = 0.6 * (1 - 0.52 * tension);
+        const columnAngle = lerpAngle(radialHint + rand(-0.45, 0.45), flowAng, initFlow.strength * (0.2 + 0.45 * tension));
+        // Tighter braided raft corridor (~±20°) so strands weave closely into a lush cohesive kelp mat.
+        const raftSpread = 0.36 * (1 - 0.5 * tension);
         const raftOffset = rand(-raftSpread, raftSpread);
         const strandAxis = lerpAngle(
           bedDriftAngle + raftOffset,
-          flowAng + raftOffset * 0.48,
-          Math.min(0.9, initFlow.strength * (0.35 + 0.6 * tension) + tension * 0.35),
+          flowAng + raftOffset * 0.45,
+          Math.min(0.92, initFlow.strength * (0.38 + 0.58 * tension) + tension * 0.35),
         );
 
-        // Generous lazy S-curve meanders so adjacent ribbons weave and cross organically instead of marching straight like wheat.
+        // Sinuous lazy S-curves so tightly clustered ribbons weave over and under each other organically.
         const curlScale = 1.0 - 0.62 * tension;
-        const bow = rand(-1.05, 1.05) * curlScale;
-        const sCurve = rand(-0.98, 0.98) * curlScale;
+        const bow = rand(-0.82, 0.82) * curlScale;
+        const sCurve = rand(-0.78, 0.78) * curlScale;
 
-        const phase = rand(0, TAU);
-        const driftPhase = rand(0, TAU);
-        const driftSpeed = rand(0.28, 0.52);
-        const waveSpeed = rand(0.75, 1.22);
-        const waveFreq = rand(2.6, 4.0);
-        const waveAmp = surface ? rand(18, 30) * (1.1 - 0.42 * tension) : rand(8, 14);
+        // Blend per-strand wave phase with the bed's shared phase so clustered strands surge together naturally.
+        const phase = bedPhase + rand(-1.05, 1.05);
+        const driftPhase = bedPhase * 0.7 + rand(-0.9, 0.9);
+        const driftSpeed = rand(0.3, 0.48);
+        const waveSpeed = rand(0.78, 1.15);
+        const waveFreq = rand(2.6, 3.8);
+        const waveAmp = surface ? rand(16, 26) * (1.08 - 0.4 * tension) : rand(7, 12);
 
         const riseCount = surface ? surfaceIdx : nodeCount;
         const floatCount = surface ? nodeCount - surfaceIdx : 0;
         const uprightSpan = surface
-          ? rand(18, 34) * (0.78 + 0.55 * tension + 0.42 * initFlow.strength)
-          : rand(22, 44);
+          ? rand(16, 30) * (0.78 + 0.55 * tension + 0.42 * initFlow.strength)
+          : rand(20, 40);
         const riseSeg = uprightSpan / Math.max(1, riseCount);
         const floatSeg = floatCount > 0 ? floatReach / floatCount : 0;
 
         const rTone = Math.random();
-        const toneBucket = (rTone < 0.36 ? 0 : rTone < 0.76 ? 1 : 2) as 0 | 1 | 2;
+        const toneBucket = (rTone < 0.38 ? 0 : rTone < 0.76 ? 1 : 2) as 0 | 1 | 2;
 
         const maxSubZ = rand(0.24, 0.46);
         const nodes: KelpNode[] = [];
@@ -632,59 +634,148 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
         strands = [];
         habitats = [];
 
+        type BedSpec = { x: number; y: number; r: number; nStrands: number; lush: boolean };
         const anchors = world.habitats.filter((hb) => hb.kind === anchorOn);
-        const rawBeds: { x: number; y: number; r: number; dense: boolean }[] = [];
-        const pad = reachRange[1] * 0.5;
+        const beds: BedSpec[] = [];
+        const pad = reachRange[1] * 0.45;
+        const meanStalks = (stalksRange[0] + stalksRange[1]) * 0.5;
 
         if (anchors.length > 0) {
-          for (let idx = 0; idx < anchors.length; idx++) {
-            const a = anchors[idx];
-            if (a.x < -pad || a.x > w + pad || a.y < -pad || a.y > h + pad) continue;
-            const dense = idx % 2 === 0 || a.r >= 72;
-            rawBeds.push({ x: a.x, y: a.y, r: Math.max(48, a.r), dense });
-          }
-        } else {
-          const count = Math.max(4, Math.round(((w * h) / (5.8 * ctx.cell * ctx.cell)) * density));
-          for (let i = 0; i < count; i++) {
-            for (let k = 0; k < 40; k++) {
-              const x = rand(70, Math.max(90, w - 70));
-              const y = rand(70, Math.max(90, h - 70));
-              const r = rand(65, 115);
-              if (rawBeds.every((c) => Math.hypot(c.x - x, c.y - y) > 1.35 * (c.r + r))) {
-                rawBeds.push({ x, y, r, dense: i % 2 === 0 });
-                break;
+          const visible = anchors.filter((a) => a.x >= -pad && a.x <= w + pad && a.y >= -pad && a.y <= h + pad);
+          if (visible.length <= 2) {
+            // Small scenes (1-2 outcrops): keep every anchor populated, with tightly clustered strands.
+            for (let i = 0; i < visible.length; i++) {
+              const a = visible[i];
+              const lush = i === 0 || a.r >= 75;
+              const n = Math.max(6, Math.round(rand(stalksRange[0], stalksRange[1]) * (lush ? 1.15 : 0.9)));
+              beds.push({ x: a.x, y: a.y, r: Math.max(48, a.r), nStrands: n, lush });
+            }
+          } else {
+            // Concentrate the same total strand budget into 1-2 lush, tightly clustered kelp groves,
+            // leaving other outcrops bare/sparse so the ocean has authentic dense canopies and open water!
+            const totalBudget = Math.max(14, Math.round(visible.length * meanStalks * density));
+
+            // Prefer picking a primary focal rock that sits nicely inside the viewport (not clipped at edges).
+            const interiorScore = (a: Habitat) => {
+              const mx = Math.min(a.x, w - a.x) / Math.max(1, w * 0.5);
+              const my = Math.min(a.y, h - a.y) / Math.max(1, h * 0.5);
+              return Math.max(0.05, Math.min(1, mx) * Math.min(1, my)) * (0.65 + 0.35 * (a.r / 90)) * rand(0.75, 1.25);
+            };
+            const scored = visible
+              .map((a, idx) => ({ a, idx, score: interiorScore(a) }))
+              .sort((p, q) => q.score - p.score);
+
+            const primary = scored[0].a;
+            const chosen: { a: Habitat; weight: number; lush: boolean }[] = [{ a: primary, weight: 1.85, lush: true }];
+            const used = new Set<Habitat>([primary]);
+
+            // Pull in 1-2 nearby neighboring rocks to form a cohesive sprawling kelp grove.
+            const groveRadius = Math.max(320, Math.min(w, h) * 0.44);
+            const neighbors = visible
+              .filter((a) => !used.has(a))
+              .map((a) => ({ a, d: Math.hypot(a.x - primary.x, a.y - primary.y) }))
+              .sort((p, q) => p.d - q.d);
+
+            let groveAdded = 0;
+            for (const nb of neighbors) {
+              if (groveAdded >= 2) break;
+              if (nb.d <= groveRadius || groveAdded === 0) {
+                chosen.push({ a: nb.a, weight: groveAdded === 0 ? 1.25 : 0.85, lush: groveAdded === 0 });
+                used.add(nb.a);
+                groveAdded++;
               }
             }
+
+            // On larger fields with >= 6 outcrops, optionally seed a smaller second grove across the open channel.
+            if (visible.length >= 6) {
+              const far = scored.find((s) => !used.has(s.a) && Math.hypot(s.a.x - primary.x, s.a.y - primary.y) > groveRadius * 0.9);
+              if (far) {
+                chosen.push({ a: far.a, weight: 0.95, lush: true });
+                used.add(far.a);
+              }
+            }
+
+            const weightSum = chosen.reduce((s, c) => s + c.weight, 0);
+            for (const c of chosen) {
+              const share = Math.round((totalBudget * c.weight) / weightSum);
+              const n = Math.max(6, Math.min(24, share));
+              beds.push({ x: c.a.x, y: c.a.y, r: Math.max(48, c.a.r), nStrands: n, lush: c.lush });
+            }
+          }
+        } else {
+          // Fallback without outcrop anchors (e.g., stream/pelagic): cluster 3-5 beds into 1-2 natural groves
+          // rather than uniform grid-like spacing, leaving open water channels around them.
+          const totalCount = Math.max(3, Math.round(((w * h) / (6.4 * ctx.cell * ctx.cell)) * density));
+          const totalBudget = Math.max(18, Math.round(totalCount * meanStalks));
+          const groveCenters = totalCount >= 5 ? 2 : 1;
+          const seeds: { x: number; y: number }[] = [];
+          for (let g = 0; g < groveCenters; g++) {
+            seeds.push({
+              x: rand(w * (g === 0 ? 0.2 : 0.58), w * (g === 0 ? 0.48 : 0.82)),
+              y: rand(h * 0.22, h * 0.78),
+            });
+          }
+          const rawSpots: { x: number; y: number; r: number; weight: number; lush: boolean }[] = [];
+          for (let i = 0; i < totalCount; i++) {
+            const seed = seeds[i % seeds.length];
+            const isLeader = i < seeds.length;
+            const r = isLeader ? rand(72, 105) : rand(54, 82);
+            let px = seed.x;
+            let py = seed.y;
+            if (!isLeader) {
+              for (let k = 0; k < 32; k++) {
+                const ang = rand(0, TAU);
+                const dist = rand(95, 210);
+                const tx = Math.max(70, Math.min(w - 70, seed.x + Math.cos(ang) * dist));
+                const ty = Math.max(70, Math.min(h - 70, seed.y + Math.sin(ang) * dist));
+                if (rawSpots.every((s) => Math.hypot(s.x - tx, s.y - ty) > 0.78 * (s.r + r))) {
+                  px = tx;
+                  py = ty;
+                  break;
+                }
+              }
+            }
+            rawSpots.push({ x: px, y: py, r, weight: isLeader ? 1.55 : 0.9, lush: isLeader });
+          }
+          const wSum = rawSpots.reduce((s, r) => s + r.weight, 0);
+          for (const sp of rawSpots) {
+            beds.push({
+              x: sp.x,
+              y: sp.y,
+              r: sp.r,
+              nStrands: Math.max(6, Math.min(22, Math.round((totalBudget * sp.weight) / wSum))),
+              lush: sp.lush,
+            });
           }
         }
 
-        for (const bed of rawBeds) {
+        for (const bed of beds) {
           const flow = prevailingFlow(world, bed.x, bed.y, 0);
           const flowAng = Math.atan2(flow.dy, flow.dx);
           // Align each bed naturally with the local ocean swell/current (±10° subtle reef-eddy variation).
           const bedDriftAngle = flowAng + rand(-0.18, 0.18) * (1 - 0.65 * tension);
+          const bedPhase = rand(0, TAU);
           const bx = Math.cos(bedDriftAngle);
           const by = Math.sin(bedDriftAngle);
           const cx = -by;
           const cy = bx;
 
-          // Elongated holdfast clusters draped organically across the rocky outcrop.
-          const tuftCount = bed.dense ? Math.round(rand(3, 4)) : Math.round(rand(2, 3));
+          // Tight, cohesive holdfast knots anchored right over the rock so strands weave into a thick kelp mat.
+          const tuftCount = bed.nStrands >= 13 ? 2 : 1;
           const tufts: { x: number; y: number; spread: number }[] = [];
           for (let tf = 0; tf < tuftCount; tf++) {
-            const slot = tuftCount === 1 ? 0 : (tf / (tuftCount - 1) - 0.5) * 2;
-            const along = rand(-0.46, 0.46) * bed.r;
-            const across = (slot * 0.7 + rand(-0.2, 0.2)) * bed.r;
+            const slot = tuftCount === 1 ? 0 : tf === 0 ? -1 : 1;
+            const along = (tuftCount === 1 ? rand(-0.16, 0.16) : slot * 0.2 + rand(-0.1, 0.1)) * bed.r;
+            const across = (tuftCount === 1 ? rand(-0.16, 0.16) : slot * 0.28 + rand(-0.12, 0.12)) * bed.r;
             tufts.push({
               x: bed.x + bx * along + cx * across,
               y: bed.y + by * along + cy * across,
-              spread: bed.r * (bed.dense ? 0.34 : 0.28),
+              spread: bed.r * (bed.lush ? 0.22 : 0.17),
             });
           }
 
-          const densityScale = bed.dense ? rand(1.0, 1.24) : rand(0.68, 0.9);
-          const nStrands = Math.max(5, Math.round(rand(stalksRange[0], stalksRange[1]) * densityScale));
-          const nSubmerged = Math.min(nStrands - 2, Math.max(1, Math.round(nStrands * submergedRatio)));
+          const nStrands = bed.nStrands;
+          const nSubmerged = Math.min(nStrands - 3, Math.max(1, Math.round(nStrands * submergedRatio)));
           const nSurf = nStrands - nSubmerged;
 
           let reachSum = 0;
@@ -693,24 +784,25 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
           for (let i = 0; i < nStrands; i++) {
             const tuft = tufts[i % tufts.length];
             const a = rand(0, TAU);
-            const dist = tuft.spread * Math.sqrt(Math.random());
+            // Bias slightly toward the knot core so the canopy is fullest in the center and feathers out softly.
+            const dist = tuft.spread * Math.pow(Math.random(), 0.72);
             const hx = tuft.x + Math.cos(a) * dist;
             const hy = tuft.y + Math.sin(a) * dist;
             const surface = i >= nSubmerged;
-            const sizeScale = (0.78 + 0.26 * Math.min(1.4, bed.r / 85)) * (bed.dense ? 1.05 : 0.88);
-            // Natural canopy hierarchy: shorter crown fronds near the rock, mid braided ribbons, and 2-3 long trailing leaders.
+            const sizeScale = (0.8 + 0.25 * Math.min(1.4, bed.r / 85)) * (bed.lush ? 1.08 : 0.9);
+            // Natural canopy hierarchy: shorter crown fronds near the rock, dense mid ribbons, and long trailing leaders.
             let tierReachScale = 1;
             if (surface) {
               const sIdx = i - nSubmerged;
               const u = nSurf > 1 ? sIdx / (nSurf - 1) : 0.5;
-              if (u < 0.28) tierReachScale = rand(0.5, 0.72);
-              else if (u < 0.72) tierReachScale = rand(0.84, 1.12);
-              else tierReachScale = rand(1.22, 1.52);
+              if (u < 0.3) tierReachScale = rand(0.46, 0.72);
+              else if (u < 0.74) tierReachScale = rand(0.84, 1.14);
+              else tierReachScale = rand(1.24, 1.56);
             }
             const floatReach = rand(reachRange[0], reachRange[1]) * sizeScale * tierReachScale;
             const radialHint = Math.atan2(hy - bed.y, hx - bed.x);
             const localFlow = prevailingFlow(world, hx, hy, 0);
-            strands.push(buildStrand(hx, hy, surface, floatReach, localFlow, bedDriftAngle, radialHint));
+            strands.push(buildStrand(hx, hy, surface, floatReach, localFlow, bedDriftAngle, radialHint, bedPhase));
             if (surface) {
               reachSum += floatReach;
               surfCount++;
@@ -723,7 +815,7 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
             kind: 'canopy',
             x: bed.x + Math.cos(bedDriftAngle) * shift,
             y: bed.y + Math.sin(bedDriftAngle) * shift,
-            r: Math.max(92, bed.r * 1.18 + meanReach * 0.28),
+            r: Math.max(96, bed.r * 1.18 + meanReach * (bed.lush ? 0.34 : 0.26)),
             zRange: [0.04, 0.72],
             tags: ['kelp'],
           });
