@@ -85,15 +85,15 @@ vec4 surfaceSheenAt(vec2 p, float x) {
   float sunWeight = mix(0.42, 1.0, clamp(1.0 - x * 0.92, 0.0, 1.0));
   float sheenA = (ribbon + fineRibbon) * u_sheenParams.x * sunWeight * mix(0.11, 0.19, u_day);
 
-  // Crisp, restrained elongated specular glints dancing along the sunlit swell crests.
+  // Crisp, delicate elongated specular glints dancing along the sunlit swell crests.
   float glintA = 0.0;
   if (u_sheenParams.y > 0.001) {
-    float crestMask = smoothstep(0.76, 0.95, wave1) * env;
-    vec2 gCoord = vec2(along * 4.6 - tSw * 0.85, across * 1.15 + tSw * 0.20);
+    float crestMask = smoothstep(0.78, 0.96, wave1) * env;
+    vec2 gCoord = vec2(along * 7.4 - tSw * 1.05, across * 2.3 + tSw * 0.24);
     float f1 = noise(gCoord + u_seed).x;
-    float f2 = noise(gCoord * 2.1 - tSw * 0.45 + u_seed.yx).y;
-    float spark = smoothstep(0.15, 0.31, f1 * 0.62 + f2 * 0.38) * crestMask;
-    glintA = spark * u_sheenParams.y * sunWeight * mix(0.34, 0.62, u_day);
+    float f2 = noise(gCoord * 2.15 - tSw * 0.52 + u_seed.yx).y;
+    float spark = smoothstep(0.19, 0.34, f1 * 0.60 + f2 * 0.40) * crestMask;
+    glintA = spark * u_sheenParams.y * sunWeight * mix(0.24, 0.46, u_day);
   }
 
   vec3 sheenCol = mix(u_sheenNight, u_sheenDay, u_day);
@@ -124,8 +124,17 @@ vec4 shade(vec2 p) {
   if (u_layer > 0.5) return surfaceSheenAt(p, x);
 #endif
 
-  vec3 day = evalRamp(u_dayCol, x);
-  vec3 night = evalRamp(u_nightCol, x);
+  // For bottomless ray-marched water (pelagic), shift the base abyss gradient to a top-down
+  // radial + gentle directional sun-bloom rather than a side-on wall gradient.
+  float bgX = x;
+  if (u_rayParams.x > 0.001) {
+    vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y);
+    float rad = clamp(length(uv - normalize(u_dir) * 0.18) * 0.95, 0.0, 1.0);
+    bgX = clamp(mix(rad, x, 0.28), 0.0, 1.0);
+  }
+
+  vec3 day = evalRamp(u_dayCol, bgX);
+  vec3 night = evalRamp(u_nightCol, bgX);
 
 #ifdef USE_BENTHOS
   vec4 ben = texture2D(u_benthos, p / u_bedView);
@@ -147,23 +156,37 @@ vec4 shade(vec2 p) {
   col *= 1.0 + (lit > 0.0 ? 0.5 : 0.3) * lit;
 #endif
 
-  // Volumetric descending light shafts (crepuscular rays fading smoothly into deep abyssal water).
+  // Top-down 3D volumetric plunging light shafts: integrates 5 perspective-converging depth slices
+  // of refracted surface light plunging AWAY from the camera into the dark abyss (antisolar convergence).
   if (u_rayParams.x > 0.001) {
-    vec2 rayDir = normalize(u_dir);
-    vec2 rayPerp = vec2(-rayDir.y, rayDir.x);
-    float along = -dot(p, rayDir);
-    float across = dot(p, rayPerp);
-    float fan = across / (1.0 + 0.16 * max(0.0, x));
+    vec2 center = 0.5 * u_res / u_cell;
+    vec2 sunDir = normalize(u_dir);
+    // Antisolar vanishing point sits gently offset from screen center so shafts plunge down & away.
+    vec2 rel = p - (center - sunDir * 0.35);
     float tRay = u_time * u_rayParams.z;
+    float sc = u_rayParams.y * 0.92;
+    vec3 rayCol = mix(u_rayNight, u_rayDay, u_day);
+    vec3 accum = vec3(0.0);
 
-    float s1 = noise(vec2(fan * u_rayParams.y + u_seed.x, along * 0.10 - tRay * 0.26)).x;
-    float s2 = noise(vec2(fan * (u_rayParams.y * 2.15) - u_seed.y, along * 0.15 + tRay * 0.19)).y;
-    float s3 = noise(vec2(fan * (u_rayParams.y * 4.2) + u_seed.y * 0.5, along * 0.22 - tRay * 0.32)).x;
-    float shafts = smoothstep(-0.08, 0.40, s1 * 0.58 + s2 * 0.36 + s3 * 0.20);
-    float streaks = smoothstep(0.16, 0.44, s2 * 0.55 + s3 * 0.55) * 0.36;
-    float depthFade = pow(clamp(1.0 - x * 1.08, 0.0, 1.0), 1.55);
-    float rayAmt = (shafts + streaks) * depthFade * u_rayParams.x;
-    col += mix(u_rayNight, u_rayDay, u_day) * rayAmt * mix(0.38, 1.0, u_day);
+    for (int k = 0; k < 5; k++) {
+      float fk = float(k) / 4.0; // 0 (near-surface) .. 1 (deep abyss)
+      // Perspective convergence: deeper slices project closer to the vanishing point & shift along sun angle.
+      float persp = 1.0 + fk * 0.85;
+      vec2 sp = rel * persp + sunDir * (fk * 0.48) + center;
+      // Soft organic wave-refracted light ridges -> converging 3D light tunnels plunging into depth.
+      vec2 w1 = noise(sp * (sc * 0.65) + u_seed + vec2(tRay * 0.13, -tRay * 0.09));
+      vec2 w2 = noise(sp * (sc * 1.45) - u_seed.yx + vec2(-tRay * 0.16, tRay * 0.14) + w1 * 0.8);
+      float ridge = 1.0 - abs(w1.x * 0.52 + w2.y * 0.48) * 1.95;
+      // Deeper slices diffuse broader & softer while shallow slices stay brighter & crisper.
+      float beam = smoothstep(0.30 - fk * 0.20, 0.96 - fk * 0.08, ridge);
+      float wDepth = pow(1.0 - fk * 0.76, 1.4);
+      // Beer-Lambert color shift with depth: turquoise-cyan near surface -> deep cobalt-sapphire below.
+      vec3 depthTint = pow(u_absorption, vec3(fk * 2.2));
+      accum += rayCol * depthTint * beam * wDepth;
+    }
+
+    float radFade = 1.0 - smoothstep(0.32, 1.38, length((gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y)));
+    col += accum * (0.17 * u_rayParams.x * (0.52 + 0.48 * radFade) * mix(0.36, 1.0, u_day));
   }
 
   float dayGain = mix(u_causticFloorDay.x, u_causticFloorDay.y, x);
