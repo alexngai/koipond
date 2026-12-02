@@ -206,14 +206,15 @@ Flora runs every water tick (`30fps`), reading `world.velocity`, `world.surface`
 
 ### Built-in Flora
 
-- **`flora.kelpForest(opts?)`** — 3D-projected multi-strand giant kelp (*Macrocystis*): upright submerged columns + shadows on `understory` (Beer–Lambert depth-tinted beneath fish) and loose golden-ochre floating crowns on `canopy` (above fish).
-  - `anchorOn`: `HabitatKind` (default `'outcrop'`; falls back to organic beds when absent)
-  - `stalksPerCluster`: `[min, max]` strands per bed (default `[10, 16]`)
-  - `reach`: `[min, max]` floating tail length in px (default `[95, 175]`)
-  - `tension`: `0..1` (default `0.25`; `0` = loose coiled cove bed, `1` = taut current-combed strands)
-  - `submergedRatio`: `0..0.7` fraction of juvenile submerged-only upright stalks (default `0.38`)
-  - `hue`: base surface hue in degrees (default `46`, warm golden-ochre)
-  - `density`: bed density multiplier when no anchors exist (default `1`)
+- **`flora.kelpForest(opts?)`** — 3D-projected multi-strand giant kelp (*Macrocystis*): upright submerged columns + true-shape shadows on `understory` and water-tinted, caustic-lit sub-surface canopies on `canopy` (just beneath the water surface, above fish).
+  - `anchorOn`: `HabitatKind` (default `'outcrop'`; falls back to organic groves when absent)
+  - `stalksPerCluster`: `[min, max]` strands per bed budget (default `[7, 11]`, concentrated into denser focal groves)
+  - `reach`: `[min, max]` trailing canopy length in px (default `[185, 315]`)
+  - `stalkLength`: overall stalk length multiplier scaling both rising columns and trailing reach (default `1`)
+  - `tension`: `0..1` (default `0.25`; `0` = loose braided kelp rafts, `1` = taut current-combed strands)
+  - `submergedRatio`: `0..0.7` fraction of juvenile submerged-only upright stalks (default `0.34`)
+  - `hue`: base upper-canopy hue in degrees (default `46`, Pacific kelp amber-olive)
+  - `density`: grove density multiplier (default `1`)
 - **`flora.seagrass(opts?)`** — swaying eelgrass meadows in sandy open patches on `understory`.
   - `density` (default `1`), `length` (`[24, 44]`), `hue` (default `138`)
 - **`flora.lilies()`** — floating pond lily pads, pink/white blossoms, and gentle rain ripples on `canopy`.

@@ -350,7 +350,7 @@ const state: StudioState = {
   flora: new Set(initialPreset.flora),
   fauna: new Set(initialPreset.fauna),
   kelpTension: 0.22,
-  kelpReach: 150,
+  kelpReach: 250,
   kelpStrands: 9,
   kelpSubmerged: 0.36,
   kelpHue: 46,
@@ -378,11 +378,13 @@ function buildActiveBiome(): BiomeSpec {
   if (state.flora.has('seagrass')) fList.push(flora.seagrass({ density: 0.9 }));
   if (state.flora.has('kelp')) {
     const anchorOn = state.benthos.has('rock') ? 'outcrop' : state.preset === 'stream' ? 'lee' : 'outcrop';
+    const stalkLength = +(state.kelpReach / 250).toFixed(2);
     fList.push(
       flora.kelpForest({
         anchorOn,
         stalksPerCluster: [Math.max(4, state.kelpStrands - 3), state.kelpStrands + 3],
-        reach: [Math.round(state.kelpReach * 0.7), Math.round(state.kelpReach * 1.28)],
+        reach: [185, 315],
+        stalkLength,
         tension: state.kelpTension,
         submergedRatio: state.kelpSubmerged,
         hue: state.kelpHue,
@@ -433,8 +435,9 @@ function generateSnippet(): string {
   const fLines: string[] = [];
   if (state.flora.has('seagrass')) fLines.push('    flora.seagrass({ density: 0.9 }),');
   if (state.flora.has('kelp')) {
+    const stalkLength = +(state.kelpReach / 250).toFixed(2);
     fLines.push(
-      `    flora.kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [${Math.max(4, state.kelpStrands - 3)}, ${state.kelpStrands + 3}], reach: [${Math.round(state.kelpReach * 0.7)}, ${Math.round(state.kelpReach * 1.28)}], tension: ${state.kelpTension.toFixed(2)}, submergedRatio: ${state.kelpSubmerged.toFixed(2)}, hue: ${state.kelpHue} }),`,
+      `    flora.kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [${Math.max(4, state.kelpStrands - 3)}, ${state.kelpStrands + 3}], reach: [185, 315], stalkLength: ${stalkLength}, tension: ${state.kelpTension.toFixed(2)}, submergedRatio: ${state.kelpSubmerged.toFixed(2)}, hue: ${state.kelpHue} }),`,
     );
   }
   if (state.flora.has('lilies')) fLines.push('    flora.lilies(),');
