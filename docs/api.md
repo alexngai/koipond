@@ -209,7 +209,7 @@ Flora runs every water tick (`30fps`), reading `world.velocity`, `world.surface`
 - **`flora.kelpForest(opts?)`** — 3D-projected multi-strand giant kelp (*Macrocystis*): upright submerged columns + true-shape shadows on `understory` and water-tinted, caustic-lit sub-surface canopies on `canopy` (just beneath the water surface, above fish).
   - `anchorOn`: `HabitatKind` (default `'outcrop'`; falls back to organic groves when absent)
   - `stalksPerCluster`: `[min, max]` strands per bed budget (default `[7, 11]`, concentrated into denser focal groves)
-  - `reach`: `[min, max]` trailing canopy length in px (default `[185, 315]`)
+  - `reach`: `[min, max]` trailing canopy length in px (default `[230, 395]`)
   - `stalkLength`: overall stalk length multiplier scaling both rising columns and trailing reach (default `1`)
   - `tension`: `0..1` (default `0.25`; `0` = loose braided kelp rafts, `1` = taut current-combed strands)
   - `submergedRatio`: `0..0.7` fraction of juvenile submerged-only upright stalks (default `0.34`)

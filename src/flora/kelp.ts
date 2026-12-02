@@ -44,7 +44,7 @@ export interface KelpForestOptions {
   stalksPerCluster?: readonly [number, number];
   /** Bed density multiplier when no anchor habitats exist (default 1). */
   density?: number;
-  /** Trailing sub-surface canopy reach in stage px [min, max] (default [185, 315]). */
+  /** Trailing sub-surface canopy reach in stage px [min, max] (default [230, 395]). */
   reach?: readonly [number, number];
   /** Overall stalk length multiplier scaling both rising column and trailing reach (default 1). */
   stalkLength?: number;
@@ -428,7 +428,7 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
   const stalksRange = opts.stalksPerCluster ?? [7, 11];
   const density = opts.density ?? 1;
   const stalkLength = Math.max(0.35, Math.min(3, opts.stalkLength ?? 1));
-  const rawReach = opts.reach ?? [185, 315];
+  const rawReach = opts.reach ?? [230, 395];
   const reachRange: readonly [number, number] = [rawReach[0] * stalkLength, rawReach[1] * stalkLength];
   const submergedRatio = Math.max(0, Math.min(0.7, opts.submergedRatio ?? 0.34));
   const baseHue = opts.hue ?? 46;
@@ -485,9 +485,9 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
         radialHint: number,
         bedPhase: number,
       ): KelpStrand => {
-        // Node count scales smoothly with stalk length so long sweeping kelp ribbons keep cohesive blade spacing.
+        // Airier +25% frond spacing (~48px/node) stretches stalks 25% longer with the same frond budget!
         const nodeCount = surface
-          ? Math.max(7, Math.min(15, Math.round(5.5 + floatReach / 38)))
+          ? Math.max(7, Math.min(15, Math.round(5.5 + floatReach / 48)))
           : Math.max(5, Math.min(8, Math.round(5 + stalkLength)));
         const surfaceIdx = surface ? 3 : nodeCount + 1;
 
@@ -514,14 +514,14 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
         const driftSpeed = rand(0.3, 0.48);
         const waveSpeed = rand(0.78, 1.15);
         const waveFreq = rand(2.6, 3.8);
-        const waveAmp = surface ? rand(18, 28) * (1.08 - 0.4 * tension) : rand(8, 14);
+        const waveAmp = surface ? rand(20, 32) * (1.08 - 0.4 * tension) : rand(9, 16);
 
         const riseCount = surface ? surfaceIdx : nodeCount;
         const floatCount = surface ? nodeCount - surfaceIdx : 0;
         const riseScale = 0.75 + 0.25 * stalkLength;
         const uprightSpan = surface
-          ? rand(22, 38) * riseScale * (0.78 + 0.55 * tension + 0.42 * initFlow.strength)
-          : rand(28, 52) * riseScale;
+          ? rand(28, 48) * riseScale * (0.78 + 0.55 * tension + 0.42 * initFlow.strength)
+          : rand(35, 65) * riseScale;
         const riseSeg = uprightSpan / Math.max(1, riseCount);
         const floatSeg = floatCount > 0 ? floatReach / floatCount : 0;
 
@@ -636,7 +636,7 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
             surfaceTier,
             bladePhase: rand(0, TAU),
             bladeFreq: rand(1.05, 1.85),
-            doubleBlade: surface && i >= surfaceIdx && i < nodeCount - 1 && Math.random() < 0.36,
+            doubleBlade: surface && i >= surfaceIdx && i < nodeCount - 1 && Math.random() < 0.28,
             apical,
           });
         }
