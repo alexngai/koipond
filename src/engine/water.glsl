@@ -59,46 +59,110 @@ float whiteLace(vec2 m, Surf s) {
 }
 #endif
 
-// Minimalist graphic surface sky-sheen bands & subtle crest glints (usable on any biome via optics.surfaceSheen).
+// Smooth C-infinity trochoidal wave crest (sharp liquid peak, broad glassy trough — zero crease artifacts).
+float liquidWave(float phase, float sharp) {
+  return exp((sin(phase) - 1.0) * sharp);
+}
+
+// Smooth multi-octave 3D cross-swell ocean heightfield: rolling liquid swells + gentle cross-chop.
+float oceanSwell(vec2 p, vec2 swDir, vec2 swPerp, float scale, float tSw) {
+  vec2 warp = noise(p * (scale * 0.38) + u_seed + vec2(tSw * 0.06, -tSw * 0.04)) * 0.90;
+  // Primary rolling ocean swell.
+  float a1 = dot(p + warp, swDir) * (scale * 2.05) - tSw * 1.05;
+  float c1 = dot(p + warp * 0.7, swPerp) * (scale * 0.65);
+  float w1 = liquidWave(a1 + 1.15 * noise(vec2(c1, tSw * 0.14) + u_seed.yx).x, 1.15) * 2.0 - 1.0;
+
+  // Crossing secondary swell (~36 deg oblique) for organic 3D ocean topography at any heading.
+  vec2 dir2 = normalize(swDir * 0.81 - swPerp * 0.59);
+  vec2 perp2 = vec2(-dir2.y, dir2.x);
+  float a2 = dot(p + warp * 0.5, dir2) * (scale * 3.35) - tSw * 1.42;
+  float c2 = dot(p, perp2) * (scale * 1.30);
+  float w2 = liquidWave(a2 + 1.3 * noise(vec2(c2, a2 * 0.22 - tSw * 0.16) + u_seed).y, 1.05) * 2.0 - 1.0;
+
+  // Gentle smooth wind-chop ripples riding over the swells (pure C-infinity smooth liquid facets).
+  vec2 dA = normalize(swDir * 0.90 + swPerp * 0.44);
+  vec2 pA = vec2(-dA.y, dA.x);
+  vec2 dB = normalize(swDir * 0.84 - swPerp * 0.54);
+  vec2 pB = vec2(-dB.y, dB.x);
+  float ch1 = noise(vec2(dot(p, dA) * (scale * 6.2) - tSw * 1.35, dot(p, pA) * (scale * 3.6) + tSw * 0.30) + u_seed).x;
+  float ch2 = noise(vec2(dot(p, dB) * (scale * 9.8) - tSw * 1.85, dot(p, pB) * (scale * 5.8) - tSw * 0.40) + u_seed.yx + ch1 * 0.65).y;
+
+  return w1 * 0.50 + w2 * 0.28 + ch1 * 0.30 + ch2 * 0.18;
+}
+
+// High-frequency intersecting capillary ripples for crisp pinpoint sun-glint clusters.
+float oceanCapillary(vec2 p, vec2 swDir, vec2 swPerp, float scale, float tSw) {
+  vec2 dA = normalize(swDir * 0.92 + swPerp * 0.39);
+  vec2 pA = vec2(-dA.y, dA.x);
+  vec2 dB = normalize(swDir * 0.80 - swPerp * 0.60);
+  vec2 pB = vec2(-dB.y, dB.x);
+  vec2 q1 = vec2(dot(p, dA) * (scale * 30.0) - tSw * 2.9, dot(p, pA) * (scale * 20.0) + tSw * 0.65);
+  vec2 q2 = vec2(dot(p, dB) * (scale * 48.0) - tSw * 4.1, dot(p, pB) * (scale * 32.0) - tSw * 1.0);
+  vec2 q3 = vec2(dot(p, swDir) * (scale * 68.0) - tSw * 5.2, dot(p, swPerp) * (scale * 50.0) + tSw * 1.3);
+  float n1 = noise(q1 + u_seed).x;
+  float n2 = noise(q2 + u_seed.yx + n1 * 0.85).y;
+  float n3 = noise(q3 + u_seed * 1.7 + n2 * 0.7).x;
+  float r1 = 1.0 - abs(n1 * 2.0);
+  float r2 = 1.0 - abs(n2 * 2.0);
+  float r3 = 1.0 - abs(n3 * 2.0);
+  return r1 * r1 * r2 * r2 * 0.62 + r2 * r2 * r3 * r3 * 0.58;
+}
+
+// Composable surface wave crests, sleek sky-sheen highlights, and clustered pinpoint sun-glints (usable on any biome).
 vec4 surfaceSheenAt(vec2 p, float x) {
   if (u_sheenParams.x <= 0.001 && u_sheenParams.y <= 0.001) return vec4(0.0);
 
-  vec2 d = normalize(u_dir);
-  // Swell crests cross gently oblique to the light axis so sky sheen ribbons glide cleanly over the water.
-  vec2 swDir = normalize(d * 0.84 + vec2(-d.y, d.x) * 0.54);
+  vec2 sunDir = normalize(u_dir);
+  vec2 swDir = normalize(sunDir * 0.88 + vec2(-sunDir.y, sunDir.x) * 0.48);
   vec2 swPerp = vec2(-swDir.y, swDir.x);
+  float sc = u_sheenParams.z;
   float tSw = u_time * u_sheenParams.w;
 
-  // Lazy organic swell warp so ribbons curve gently like living ocean waves.
-  vec2 warp = noise(p * 0.30 + u_seed + vec2(tSw * 0.09, -tSw * 0.06)) * 1.15;
-  float along = dot(p + warp, swDir);
-  float across = dot(p + warp * 0.55, swPerp);
+  // Smooth 3D wave slope from the liquid trochoidal heightfield.
+  float eps = 0.026 / max(sc, 0.25);
+  float h0 = oceanSwell(p, swDir, swPerp, sc, tSw);
+  float hx = oceanSwell(p + swDir * eps, swDir, swPerp, sc, tSw);
+  float hy = oceanSwell(p + swPerp * eps, swDir, swPerp, sc, tSw);
+  float slopeSun = (hx - h0) / eps;
+  float slopeSide = (hy - h0) / eps;
 
-  float phase = along * u_sheenParams.z * 6.2831853 - tSw * 1.15;
-  float wave1 = 0.5 + 0.5 * sin(phase + 0.8 * noise(vec2(across * 0.38, tSw * 0.14) + u_seed.yx).x);
-  float wave2 = 0.5 + 0.5 * sin(phase * 1.85 + 2.1 + 0.55 * noise(p * 0.36 - tSw * 0.09).y);
+  // Sleek, crisp sunlit wave-crest highlights (broad dark glassy troughs, luminous narrow crest lips).
+  float facetLit = smoothstep(0.55, 2.35, slopeSun * 0.62 + h0 * 0.55 - abs(slopeSide) * 0.08);
+  float crestRidge = smoothstep(1.15, 2.75, slopeSun * 0.78 + h0 * 0.65);
+  // Sunlight builds smoothly toward the sunward edge (x -> 0) and recedes cleanly into the deep shaded side.
+  float sunGrad = mix(0.14, 1.0, pow(clamp(1.0 - x * 0.98, 0.0, 1.0), 1.35));
 
-  // Sleek, broken graphic sky-reflection ribbons along the sunlit swell slopes.
-  float env = 0.38 + 0.62 * smoothstep(-0.24, 0.32, noise(p * 0.24 - tSw * 0.06 + u_seed).x);
-  float ribbon = smoothstep(0.68, 0.94, wave1 * 0.80 + wave2 * 0.20) * env;
-  float fineRibbon = smoothstep(0.82, 0.97, wave2) * env * 0.45;
-  float sunWeight = mix(0.42, 1.0, clamp(1.0 - x * 0.92, 0.0, 1.0));
-  float sheenA = (ribbon + fineRibbon) * u_sheenParams.x * sunWeight * mix(0.11, 0.19, u_day);
+  // Sleek translucent sky-sheen catching the sun-facing crest lips.
+  float sheenA = (facetLit * 0.30 + crestRidge * 0.74) * u_sheenParams.x * (0.20 + 0.80 * sunGrad) * mix(0.08, 0.18, u_day);
 
-  // Crisp, delicate elongated specular glints dancing along the sunlit swell crests.
+  // Clustered pinpoint white specular glints riding strictly on sunlit wave crests & choppy wind patches.
   float glintA = 0.0;
   if (u_sheenParams.y > 0.001) {
-    float crestMask = smoothstep(0.78, 0.96, wave1) * env;
-    vec2 gCoord = vec2(along * 7.4 - tSw * 1.05, across * 2.3 + tSw * 0.24);
-    float f1 = noise(gCoord + u_seed).x;
-    float f2 = noise(gCoord * 2.15 - tSw * 0.52 + u_seed.yx).y;
-    float spark = smoothstep(0.19, 0.34, f1 * 0.60 + f2 * 0.40) * crestMask;
-    glintA = spark * u_sheenParams.y * sunWeight * mix(0.24, 0.46, u_day);
+    float cap1 = oceanCapillary(p, swDir, swPerp, sc, tSw);
+    float cap2 = oceanCapillary(p * 1.37 + vec2(3.7, -2.1), swDir, swPerp, sc, tSw * 1.22);
+    // Organic chop-patch envelope: sparkling clusters on sunlit crests, clean calm glass in deep troughs.
+    float patchN = noise(p * (sc * 2.5) - swDir * (tSw * 0.42) + u_seed.yx).x * 0.65
+                 + noise(p * (sc * 5.6) + swPerp * (tSw * 0.25) + u_seed).y * 0.35;
+    float chopCluster = smoothstep(0.04, 0.52, patchN * 0.65 + facetLit * 0.65 + crestRidge * 0.45);
+    float bias = chopCluster * (0.18 + 0.82 * sunGrad);
+
+    // Crisp pinpoint diamond sparkles — calmer at night, bright & clustered by day.
+    float t1 = mix(0.91, 0.88, u_day) - bias * mix(0.14, 0.21, u_day);
+    float t2 = mix(0.93, 0.90, u_day) - bias * mix(0.12, 0.19, u_day);
+    float spark1 = smoothstep(t1, t1 + 0.045, cap1);
+    float spark2 = smoothstep(t2, t2 + 0.045, cap2);
+    float glitter = max(spark1, spark2 * 0.90) * chopCluster;
+
+    // Shimmering sun-path glitter build-up in the brightest sunward corner (like reference image 1 top-right).
+    float cornerPow = pow(sunGrad, 3.0);
+    float sunCorner = smoothstep(0.62 - facetLit * 0.14, 0.72 - facetLit * 0.12, cap1 * 0.58 + cap2 * 0.48)
+                    * cornerPow * (0.35 + 0.65 * facetLit) * mix(0.32, 0.85, u_day);
+    glintA = (glitter * (0.28 + 0.72 * sunGrad) + sunCorner) * u_sheenParams.y * mix(0.46, 0.95, u_day);
   }
 
   vec3 sheenCol = mix(u_sheenNight, u_sheenDay, u_day);
-  vec3 glintCol = mix(vec3(0.74, 0.88, 1.0), vec3(0.98, 1.0, 1.0), u_day);
-  float totalA = clamp(sheenA + glintA, 0.0, 0.88);
+  vec3 glintCol = mix(vec3(0.80, 0.91, 1.0), vec3(1.0, 1.0, 1.0), u_day);
+  float totalA = clamp(sheenA + glintA, 0.0, 0.96);
   vec3 premul = sheenCol * sheenA + glintCol * glintA;
   return vec4(premul, totalA);
 }
@@ -124,13 +188,16 @@ vec4 shade(vec2 p) {
   if (u_layer > 0.5) return surfaceSheenAt(p, x);
 #endif
 
-  // For bottomless ray-marched water (pelagic), shift the base abyss gradient to a top-down
-  // radial + gentle directional sun-bloom rather than a side-on wall gradient.
+  // Subtle organic underwater depth-column gradient (smooth luminous teal-cobalt -> deep abyssal navy).
   float bgX = x;
+  float deepVol = 0.0;
   if (u_rayParams.x > 0.001) {
-    vec2 uv = (gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y);
-    float rad = clamp(length(uv - normalize(u_dir) * 0.18) * 0.95, 0.0, 1.0);
-    bgX = clamp(mix(rad, x, 0.28), 0.0, 1.0);
+    float tBg = u_time * u_rayParams.z * 0.30;
+    float d1 = noise(p * 0.22 + u_seed + vec2(tBg * 0.11, -tBg * 0.07)).x;
+    float d2 = noise(p * 0.48 - u_seed.yx - vec2(tBg * 0.08, tBg * 0.10)).y;
+    bgX = clamp(x + (d1 * 0.24 + d2 * 0.10) * u_rayParams.x, 0.0, 1.0);
+    // Soft luminous subsurface teal depth-volume patches peeking gently beneath the surface.
+    deepVol = smoothstep(-0.08, 0.45, d1 * 0.72 + d2 * 0.38) * (0.24 + 0.76 * pow(clamp(1.0 - bgX * 0.85, 0.0, 1.0), 1.15));
   }
 
   vec3 day = evalRamp(u_dayCol, bgX);
@@ -145,6 +212,11 @@ vec4 shade(vec2 p) {
 
   vec3 col = mix(night, day, u_day);
 
+  // Subtle glowing depth-volume tint before surface wave sculpting.
+  if (u_rayParams.x > 0.001) {
+    col += mix(u_rayNight, u_rayDay, u_day) * deepVol * (0.14 * u_rayParams.x * mix(0.24, 1.0, u_day));
+  }
+
 #ifdef USE_SURF
   float v = smoothstep(0.1, 0.9, s.H);
   col *= mix(vec3(1.0), s.shape > 0.0 ? vec3(0.9, 0.95, 1.0) : vec3(1.05, 1.04, 1.02), 0.5 * v * abs(s.shape));
@@ -156,37 +228,25 @@ vec4 shade(vec2 p) {
   col *= 1.0 + (lit > 0.0 ? 0.5 : 0.3) * lit;
 #endif
 
-  // Top-down 3D volumetric plunging light shafts: integrates 5 perspective-converging depth slices
-  // of refracted surface light plunging AWAY from the camera into the dark abyss (antisolar convergence).
-  if (u_rayParams.x > 0.001) {
-    vec2 center = 0.5 * u_res / u_cell;
+  // Sleek liquid 3D ocean swell topography in the water body (sunlit teal-blue crests vs deep glassy troughs).
+  if (u_sheenParams.x > 0.001) {
     vec2 sunDir = normalize(u_dir);
-    // Antisolar vanishing point sits gently offset from screen center so shafts plunge down & away.
-    vec2 rel = p - (center - sunDir * 0.35);
-    float tRay = u_time * u_rayParams.z;
-    float sc = u_rayParams.y * 0.92;
-    vec3 rayCol = mix(u_rayNight, u_rayDay, u_day);
-    vec3 accum = vec3(0.0);
-
-    for (int k = 0; k < 5; k++) {
-      float fk = float(k) / 4.0; // 0 (near-surface) .. 1 (deep abyss)
-      // Perspective convergence: deeper slices project closer to the vanishing point & shift along sun angle.
-      float persp = 1.0 + fk * 0.85;
-      vec2 sp = rel * persp + sunDir * (fk * 0.48) + center;
-      // Soft organic wave-refracted light ridges -> converging 3D light tunnels plunging into depth.
-      vec2 w1 = noise(sp * (sc * 0.65) + u_seed + vec2(tRay * 0.13, -tRay * 0.09));
-      vec2 w2 = noise(sp * (sc * 1.45) - u_seed.yx + vec2(-tRay * 0.16, tRay * 0.14) + w1 * 0.8);
-      float ridge = 1.0 - abs(w1.x * 0.52 + w2.y * 0.48) * 1.95;
-      // Deeper slices diffuse broader & softer while shallow slices stay brighter & crisper.
-      float beam = smoothstep(0.30 - fk * 0.20, 0.96 - fk * 0.08, ridge);
-      float wDepth = pow(1.0 - fk * 0.76, 1.4);
-      // Beer-Lambert color shift with depth: turquoise-cyan near surface -> deep cobalt-sapphire below.
-      vec3 depthTint = pow(u_absorption, vec3(fk * 2.2));
-      accum += rayCol * depthTint * beam * wDepth;
+    vec2 swDir = normalize(sunDir * 0.88 + vec2(-sunDir.y, sunDir.x) * 0.48);
+    vec2 swPerp = vec2(-swDir.y, swDir.x);
+    float sc = u_sheenParams.z;
+    float tSw = u_time * u_sheenParams.w;
+    float eps = 0.026 / max(sc, 0.25);
+    float h0 = oceanSwell(p, swDir, swPerp, sc, tSw);
+    float hx = oceanSwell(p + swDir * eps, swDir, swPerp, sc, tSw);
+    float slopeSun = clamp((hx - h0) / eps * 0.30, -1.0, 1.0);
+    // Smooth, translucent 3D wave light-and-shadow sculpting (clearly legible crests, never harsh/noisy).
+    float swellShade = (slopeSun * 0.68 + h0 * 0.32) * u_sheenParams.x;
+    col *= 1.0 + swellShade * mix(0.18, 0.30, u_day);
+    // Translucent turquoise-teal subsurface glow inside sun-backlit wave crests (like reference images 1 & 2).
+    if (u_rayParams.x > 0.001) {
+      float crestGlow = smoothstep(0.12, 0.92, h0 * 0.52 + slopeSun * 0.52) * pow(clamp(1.0 - bgX * 0.88, 0.0, 1.0), 1.05);
+      col += mix(u_rayNight, u_rayDay, u_day) * crestGlow * (0.20 * u_rayParams.x * mix(0.28, 1.0, u_day));
     }
-
-    float radFade = 1.0 - smoothstep(0.32, 1.38, length((gl_FragCoord.xy - 0.5 * u_res) / min(u_res.x, u_res.y)));
-    col += accum * (0.17 * u_rayParams.x * (0.52 + 0.48 * radFade) * mix(0.36, 1.0, u_day));
   }
 
   float dayGain = mix(u_causticFloorDay.x, u_causticFloorDay.y, x);
