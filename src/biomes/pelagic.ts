@@ -46,6 +46,8 @@ export const PELAGIC_OPTICS = {
   surfaceSheen: {
     strength: 0.5,
     glint: 0.8,
+    veil: 0.45,
+    refract: 0.5,
     scale: 0.82,
     speed: 0.38,
     dayColor: [0.78, 0.93, 0.99] as const,

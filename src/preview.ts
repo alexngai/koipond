@@ -330,6 +330,8 @@ const PALETTES: readonly {
 const LAYERS = [
   { key: 'sheen', label: 'Sky Sheen', anyScene: true, get: (o: WaterOptics) => o.surfaceSheen?.strength ?? 0 },
   { key: 'sunGlints', label: 'Sun Glints', anyScene: true, get: (o: WaterOptics) => o.surfaceSheen?.glint ?? 0 },
+  { key: 'veil', label: 'Sky Veil', anyScene: true, get: (o: WaterOptics) => o.surfaceSheen?.veil ?? 0 },
+  { key: 'refract', label: 'Refraction', anyScene: true, get: (o: WaterOptics) => o.surfaceSheen?.refract ?? 0 },
   { key: 'foam', label: 'Foam Web', anyScene: true, get: (o: WaterOptics) => o.foam ?? 0 },
   { key: 'bubbles', label: 'Bubbles', anyScene: true, get: (o: WaterOptics) => o.bubbles ?? 0 },
   { key: 'motes', label: 'Marine Snow', anyScene: false, get: (o: WaterOptics) => o.motes ?? 0 },
@@ -406,7 +408,7 @@ function buildActiveBiome(): BiomeSpec {
     optics: {
       ...(pal?.optics ?? {}),
       caustics: { glintStrength: state.glints },
-      surfaceSheen: { strength: state.layers.sheen, glint: state.layers.sunGlints },
+      surfaceSheen: { strength: state.layers.sheen, glint: state.layers.sunGlints, veil: state.layers.veil, refract: state.layers.refract },
       lightRays: { strength: state.layers.rays },
       bubbles: state.layers.bubbles,
       foam: state.layers.foam,
@@ -458,7 +460,9 @@ function generateSnippet(): string {
   const L = state.layers;
   const f2 = (v: number) => v.toFixed(2);
   const layerOpts = [
-    L.sheen || L.sunGlints ? `surfaceSheen: { strength: ${f2(L.sheen)}, glint: ${f2(L.sunGlints)} }` : '',
+    L.sheen || L.sunGlints || L.veil || L.refract
+      ? `surfaceSheen: { strength: ${f2(L.sheen)}, glint: ${f2(L.sunGlints)}, veil: ${f2(L.veil)}, refract: ${f2(L.refract)} }`
+      : '',
     L.rays ? `lightRays: { strength: ${f2(L.rays)} }` : '',
     L.bubbles ? `bubbles: ${f2(L.bubbles)}` : '',
     L.foam ? `foam: ${f2(L.foam)}` : '',

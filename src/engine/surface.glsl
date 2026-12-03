@@ -7,6 +7,7 @@ uniform vec3 u_sheenDay;
 uniform vec3 u_sheenNight;
 uniform float u_bubbles;     // bubbles all over, riding the swell (0 none)
 uniform float u_foam;        // a web of foam lace on the swell (0 none)
+uniform float u_veil;        // a broad veil of sky over the sun-facing slopes, half hiding what's under (0 none)
 uniform float u_shore;       // 1: keep off the land, by the biome's surf grid (surfdepth.glsl)
 
 // High-frequency intersecting capillary hill-peaks for crisp pinpoint sun-glints (2 noise() calls, zero hairlines).
@@ -104,7 +105,7 @@ vec4 bubblesAt(vec2 p, vec2 ph, float sea, vec2 swDir, vec2 swPerp, float sc) {
 
 // Composable surface wave crests, sleek sky-sheen highlights, and clustered pinpoint sun-glints (usable on any biome).
 vec4 surfaceSheenAt(vec2 p, float x) {
-  if (max(max(u_sheenParams.x, u_sheenParams.y), max(u_bubbles, u_foam)) <= 0.001) return vec4(0.0);
+  if (max(max(max(u_sheenParams.x, u_sheenParams.y), max(u_bubbles, u_foam)), u_veil) <= 0.001) return vec4(0.0);
 
   vec2 sunDir = normalize(u_dir);
   vec2 swDir = normalize(sunDir * 0.88 + vec2(-sunDir.y, sunDir.x) * 0.48);
@@ -124,6 +125,16 @@ vec4 surfaceSheenAt(vec2 p, float x) {
 
   // Sleek translucent sky-sheen catching the sun-facing crest lips.
   float sheenA = (facetLit * 0.30 + crestRidge * 0.76) * u_sheenParams.x * (0.22 + 0.78 * sunGrad) * mix(0.09, 0.20, u_day);
+  // The veil: the sky mirrored across whole slopes, not just the lips, thick enough to half hide what's
+  // under them. Brightest on the faces tilted to the sky, clear in the troughs between, and patchy as
+  // drifting cloud reflections come and go.
+  float veilA = 0.0;
+  if (u_veil > 0.001) {
+    vec2 cl = noise(p * 0.32 + u_seed * 0.7 + vec2(tSw * 0.05, -tSw * 0.03));
+    float cloud = smoothstep(-0.32, 0.28, cl.x + 0.6 * cl.y);
+    float face = smoothstep(-0.35, 1.45, sw.y * 0.44 + sw.x * 0.62);
+    veilA = u_veil * (0.05 + 0.95 * face * face) * mix(0.3, 1.0, cloud) * (0.45 + 0.55 * sunGrad) * mix(0.34, 0.62, u_day);
+  }
 
   // Clustered pinpoint white specular glints riding strictly on sunlit wave crests & choppy wind patches.
   float glintA = 0.0;
@@ -149,8 +160,8 @@ vec4 surfaceSheenAt(vec2 p, float x) {
 
   vec3 sheenCol = mix(u_sheenNight, u_sheenDay, u_day);
   vec3 glintCol = mix(vec3(0.80, 0.91, 1.0), vec3(1.0, 1.0, 1.0), u_day);
-  float totalA = clamp(sheenA + glintA, 0.0, 0.96);
-  vec3 premul = sheenCol * sheenA + glintCol * glintA;
+  float totalA = clamp(sheenA + veilA + glintA, 0.0, 0.96);
+  vec3 premul = sheenCol * (sheenA + veilA) + glintCol * glintA;
 
   // How rough the sea is: patches that come and go, with more foam and bubbles.
   float sea = smoothstep(-0.3, 0.3, noise(p * 0.55 - swDir * (tSw * 0.25) + u_seed * 1.7).x);

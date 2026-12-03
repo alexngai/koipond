@@ -235,6 +235,7 @@ const SURFACE_UNIFORMS = [
   'u_sheenNight',
   'u_bubbles',
   'u_foam',
+  'u_veil',
   'u_shore',
   'u_surfTex',
   'u_surfGrid',
@@ -256,7 +257,7 @@ const surfGrids = new WeakMap<WebGLRenderingContext, { tex: WebGLTexture; grid: 
 
 /** Whether optics turn on any of surface.glsl's layers (sky sheen, sun glints, foam web, bubbles). */
 export const hasSurfaceLayers = (o: WaterOptics) =>
-  Math.max(o.surfaceSheen?.strength ?? 0, o.surfaceSheen?.glint ?? 0, o.foam ?? 0, o.bubbles ?? 0) > 0.001;
+  Math.max(o.surfaceSheen?.strength ?? 0, o.surfaceSheen?.glint ?? 0, o.surfaceSheen?.veil ?? 0, o.foam ?? 0, o.bubbles ?? 0) > 0.001;
 
 /**
  * surface.glsl's composable layers (sky sheen, sun glints, foam web, bubbles), drawn over whatever the live biomes
@@ -288,6 +289,7 @@ export function drawSurfaceLayers(glCtx: GLContext, cellPx: number, t: number, d
     gl.uniform3f(u.u_sheenNight, ...(sh?.nightColor ?? [0.42, 0.58, 0.78]));
     gl.uniform1f(u.u_bubbles, pass.optics.bubbles ?? 0);
     gl.uniform1f(u.u_foam, pass.optics.foam ?? 0);
+    gl.uniform1f(u.u_veil, sh?.veil ?? 0);
     gl.uniform1f(u.u_shore, pass.surf ? 1 : 0);
     if (pass.surf) {
       let cached = surfGrids.get(gl);

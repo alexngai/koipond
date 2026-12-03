@@ -77,6 +77,10 @@ export interface SurfaceSheenSpec {
   dayColor?: RGB01;
   /** Sky sheen RGB tint (0-1) by night (default [0.42, 0.58, 0.78]). */
   nightColor?: RGB01;
+  /** A broad, more opaque veil of sky over the swell's sun-facing slopes, half hiding what's under them (0..1, default 0). */
+  veil?: number;
+  /** How far the swell bends the view of the fauna under it, shifting them along its slopes (0..1, 10 CSS px at 1, default 0). */
+  refract?: number;
 }
 
 export interface LightRaySpec {

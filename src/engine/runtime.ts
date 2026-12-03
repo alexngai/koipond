@@ -15,6 +15,7 @@ export interface LiveBiomeView {
   readonly world: WaterWorld;
   readonly weight: number;
   readonly key: number;
+  readonly swell: { readonly dir: readonly [number, number]; readonly seed: readonly [number, number] };
 }
 
 export interface FaunaBridge {
@@ -372,7 +373,7 @@ export function startRuntime(opts: RuntimeOptions) {
 
   const bridge: FaunaBridge = {
     get live() {
-      return live.map((e) => ({ id: e.spec.id, spec: e.spec, world: e.instance.world, weight: e.weight, key: e.key }));
+      return live.map((e) => ({ id: e.spec.id, spec: e.spec, world: e.instance.world, weight: e.weight, key: e.key, swell: e.swell }));
     },
     get day() {
       return time === 'day';
