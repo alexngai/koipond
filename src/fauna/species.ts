@@ -8,8 +8,13 @@ const FISH_PROFILE = [0.2, 0.5, 0.8, 0.9, 0.7, 0.5, 0.3, 0.1];
 const SALMON_PROFILE = [0.16, 0.34, 0.52, 0.68, 0.82, 0.94, 1, 0.97, 0.88, 0.72, 0.56, 0.42, 0.3];
 const KOI_PROFILE = [0.3, 0.62, 0.8, 0.92, 0.98, 1, 0.97, 0.9, 0.78, 0.64, 0.5, 0.36, 0.26];
 const SHARK_PROFILE = [0.3, 0.5, 0.7, 0.9, 0.93, 0.96, 1, 0.85, 0.8, 0.75, 0.64, 0.53, 0.5, 0.4, 0.22, 0.15, 0.18, 0.13, 0.1, 0.08];
-const WHALE_SHARK_PROFILE = [0.68, 0.86, 0.96, 1.0, 1.0, 0.96, 0.9, 0.82, 0.72, 0.62, 0.52, 0.42, 0.34, 0.26, 0.2, 0.15];
-const LEOPARD_SHARK_PROFILE = [0.24, 0.44, 0.66, 0.84, 0.94, 0.98, 0.92, 0.82, 0.72, 0.62, 0.52, 0.42, 0.34, 0.26, 0.2, 0.14, 0.1];
+// A broad, flat head, widest just behind it, a long taper to a narrow tail stalk (16), then the
+// caudal fin's upper lobe seen edge-on from above (as the reef shark's).
+const WHALE_SHARK_PROFILE = [0.82, 0.92, 0.98, 1.0, 1.0, 0.96, 0.9, 0.83, 0.76, 0.71, 0.66, 0.6, 0.52, 0.43, 0.34, 0.25, 0.17, 0.14, 0.12, 0.1, 0.07, 0.04];
+// Striped marlin from above: a long thin bill (0-3), a stout head, a slender body tapering to a narrow
+// tail stalk (19), then its tall crescent tail edge-on (as the sharks').
+const STRIPED_MARLIN_PROFILE = [0.045, 0.055, 0.07, 0.09, 0.3, 0.55, 0.72, 0.82, 0.86, 0.85, 0.8, 0.73, 0.65, 0.56, 0.47, 0.38, 0.3, 0.22, 0.15, 0.11, 0.12, 0.1, 0.07, 0.04];
+const LEOPARD_SHARK_PROFILE = [0.24, 0.52, 0.72, 0.86, 0.94, 0.98, 0.92, 0.82, 0.72, 0.62, 0.52, 0.42, 0.34, 0.26, 0.2, 0.14, 0.1];
 const HUMPBACK_PROFILE = [0.46, 0.74, 0.92, 1.0, 0.98, 0.92, 0.82, 0.7, 0.56, 0.44, 0.34, 0.25, 0.19, 0.15];
 const ORCA_PROFILE = [0.34, 0.62, 0.86, 0.98, 1.0, 0.94, 0.84, 0.72, 0.58, 0.45, 0.34, 0.25, 0.18];
 
@@ -33,6 +38,7 @@ export const reefFish = defineSpecies({
     behaviors.flee({ threatTags: ['predator'], threatScale: 1, pointerScale: 20 }),
     behaviors.keepDepth(),
     behaviors.holdCurrent(),
+    behaviors.baitBall({ threatTags: ['billfish'] }),
   ],
 });
 
@@ -196,16 +202,83 @@ export const mantaRay = defineSpecies({
     flapDepth: 0.17,
     chordWave: 2.35,
   }),
-  pattern: patterns.mantaChevrons({
-    base: [38, 52, 68],
-    fin: [32, 44, 58],
-    chevron: [210, 224, 232],
-  }),
+  pattern: patterns.reefManta({ base: [38, 52, 68], fin: [32, 44, 58], pale: [210, 224, 232] }),
   behaviors: [
     behaviors.flock({ personalSpace: 130, flockDistance: 8000, matchVelFactor: 180, separationScale: 0.8 }),
     behaviors.wander({ amplitude: 0.0045, freq: 3800, cruiseFactor: 0.88 }),
     behaviors.diveCycle({ zMin: 0.2, zMax: 0.62, periodSec: 34 }),
     behaviors.flee({ pointerScale: 4 }),
+    behaviors.keepDepth(),
+  ],
+});
+
+// Reef manta (Mobula alfredi) seen from above, traced from a dorsal diagram: a broad square head, its
+// mouth a deep U between two long paddle-shaped cephalic fins set at its corners, wings flaring from
+// the head's sides to pointed tips swept back to mid-body, a gently concave trailing edge, and small
+// pelvic fins at the tail's root (right half; see the winged rig's `outline`).
+const MOBULA_OUTLINE = [
+  [0.035, 0], // mouth
+  [0.02, 0.088],
+  [-0.01, 0.141],
+  [-0.12, 0.158], // cephalic fin, inner edge
+  [-0.2, 0.167],
+  [-0.245, 0.193], // rounded paddle tip
+  [-0.245, 0.246],
+  [-0.2, 0.281],
+  [-0.1, 0.29], // outer edge, down to the eye
+  [-0.02, 0.272],
+  [0.09, 0.264], // head's side
+  [0.14, 0.38],
+  [0.23, 0.59],
+  [0.35, 0.79],
+  [0.44, 0.92],
+  [0.5, 0.98],
+  [0.53, 1], // wingtip
+  [0.55, 0.96],
+  [0.58, 0.86],
+  [0.64, 0.69], // trailing edge, gently concave
+  [0.74, 0.5],
+  [0.86, 0.32],
+  [0.95, 0.19],
+  [1.0, 0.16], // pelvic fin
+  [1.02, 0.1],
+  [0.99, 0],
+] as const;
+
+/** Reef manta rays (genus Mobula): a school that cruises together, wings beating in loose step. */
+export const mobula = defineSpecies({
+  id: 'mobula',
+  tags: ['ray', 'schooling'],
+  size: [15, 22.5], // the biggest half again the smallest; computePeriod slows their wingbeat to match
+  speed: [0.84, 0.86], // near alike, so the school doesn't string out
+  tunedSpeed: 1.04, // wings beat in step with the slower pace
+  depthRange: [0.25, 0.6],
+  turnRadius: 5, // wide, unhurried turns
+  agility: 0.1,
+  eyesight: 520,
+  momentum: 0.45,
+  angMomentum: 0.022,
+  maxAccel: 0.02, // gentle steering, so the spacing nudges never swing their heading
+  steerMemory: 0.5, // half of last frame's steering carries over: steady, but not stiff
+  cruise: 0.7,
+  glow: 1.5,
+  computePeriod: (size, _grown, pace) => 18 * size * pace,
+  rig: rigs.winged({
+    wingspan: 3.3,
+    chord: 3.4,
+    tailSegments: 6,
+    tailStep: 0.5,
+    tailWidth: 0.09,
+    flapDepth: 0.24, // a deep stroke
+    chordWave: 1, // leading edge just ahead of the trailing: a flap, not a ripple
+    outline: MOBULA_OUTLINE,
+  }),
+  pattern: patterns.reefManta({ base: [40, 44, 52], fin: [34, 38, 46], pale: [222, 228, 232] }),
+  behaviors: [
+    behaviors.flock({ personalSpace: 80, flockDistance: 1500, matchVelFactor: 2, separationScale: 0.025 }),
+    behaviors.wander({ amplitude: 0.0008, freq: 5200, cruiseFactor: 0.9 }),
+    behaviors.diveCycle({ zMin: 0.25, zMax: 0.62, periodSec: 46 }),
+    behaviors.flee({ pointerScale: 5 }),
     behaviors.keepDepth(),
   ],
 });
@@ -322,9 +395,9 @@ export const orca = defineSpecies({
 export const whaleShark = defineSpecies({
   id: 'whale-shark',
   tags: ['shark', 'giant'],
-  size: [11, 14],
-  speed: [0.85, 1.05],
-  tunedSpeed: 1.2,
+  size: [22, 28],
+  speed: [0.5, 0.6], // an unhurried cruise
+  tunedSpeed: 0.7,
   depthRange: [0.22, 0.68],
   turnRadius: 2.2,
   agility: 0.06,
@@ -334,30 +407,23 @@ export const whaleShark = defineSpecies({
   maxAccel: 0.5,
   cruise: 0.7,
   glow: 2,
-  computePeriod: (size, _grown, pace) => 34 * size * pace,
-  computeAmplitude: (size) => 1.35 * size,
+  computePeriod: (size, _grown, pace) => 26 * size * pace,
+  computeAmplitude: (size) => 2 * size, // a deep, sweeping arc
   rig: rigs.spine({
     profile: WHALE_SHARK_PROFILE,
-    sizeMult: 1.65,
+    sizeMult: 2.25,
     gait: 'wave',
     neck: 4,
     headSwing: 0.35,
+    roundSnout: true, // on a head this wide, a broad, flat front
     fins: [
-      { at: 4, width: 3.8, length: 0.72, paired: true },
-      { at: 10, width: 1.4, length: 0.36, paired: true },
-      { at: 7, width: 1.0, length: 0.42, paired: false, side: 1, above: true },
+      { at: 5, width: 4.1, length: 0.66, paired: true, marked: true }, // spotted too
+      { at: 13, width: 1.4, length: 0.36, paired: true },
+      { at: 10, width: 0.6, length: 0.42, paired: false, side: 1, above: true }, // dorsal, leaning: a ridge from above
+      { at: 16, width: 0.9, length: 0.5, paired: false, side: -1 }, // the caudal fin's lower lobe, off to one side
     ],
-    tail: { length: 2.6, width: 0.55, shape: 'lunate' },
   }),
-  pattern: patterns.spots({
-    base: [66, 94, 114],
-    fin: [54, 78, 96],
-    spotColor: [216, 232, 238],
-    rows: 11,
-    cols: 5,
-    spotRadius: 0.16,
-    bars: true,
-  }),
+  pattern: patterns.whaleShark({ base: [66, 94, 114], fin: [54, 78, 96], spot: [216, 232, 238] }),
   behaviors: [
     behaviors.wander({ amplitude: 0.003, freq: 4600, cruiseFactor: 0.9 }),
     behaviors.diveCycle({ zMin: 0.2, zMax: 0.65, periodSec: 44 }),
@@ -366,11 +432,60 @@ export const whaleShark = defineSpecies({
   ],
 });
 
+/** Striped marlin: hunt in small groups, herding schooling fish into bait balls and slashing through them. */
+export const stripedMarlin = defineSpecies({
+  id: 'striped-marlin',
+  tags: ['predator', 'billfish'],
+  size: [7.5, 9],
+  speed: [2.2, 2.5],
+  tunedSpeed: 2.6,
+  depthRange: [0.2, 0.45],
+  turnRadius: 0.35,
+  agility: 0.14,
+  eyesight: 520,
+  momentum: 0.3,
+  angMomentum: 0.07,
+  maxAccel: 0.9,
+  cruise: 0.3,
+  glow: 1.5,
+  computePeriod: (size, _grown, pace) => 15 * size * pace,
+  computeAmplitude: (size) => 3.15 * size, // a stiff body, the tail doing the work
+  rig: rigs.spine({
+    profile: STRIPED_MARLIN_PROFILE,
+    sizeMult: 1.35,
+    gait: 'wave',
+    neck: 7, // the bill and head held straight
+    headSwing: 0.2,
+    fins: [
+      { at: 6, width: 5, length: 0.28, paired: true, fold: 1.15, shape: [0.25, 0.5, 0.72, 0.88, 0.97, 1] }, // long pectorals, splayed out slow, swept back near flush at speed
+      { at: 20, width: 1.3, length: 0.5, paired: false, side: -1 }, // the tail's lower lobe, off to one side
+    ],
+    // The tall sail, laid over toward the inside of a turn, raised slow and folded flush at speed.
+    dorsal: { from: 6, widths: [0.6, 3.2, 3.4, 3.0, 2.4, 1.8, 1.3, 0.9, 0.6, 0.4, 0.25], sail: 0.06 },
+  }),
+  pattern: patterns.stripes({
+    base: [26, 32, 46],
+    fin: [120, 190, 240],
+    band: [175, 195, 255],
+    dorsal: [58, 54, 130],
+    bill: { color: [176, 198, 222], to: 0.17 },
+    count: 15,
+    span: [0.24, 0.8],
+    tail: 0.84,
+  }),
+  behaviors: [
+    behaviors.flee({ pointerScale: 4 }),
+    behaviors.keepDepth(),
+    behaviors.wander({ amplitude: 0.012, freq: 2600, cruiseFactor: 0.45 }), // a lazy meander between hunts
+    behaviors.baitBallHunt({ preyTags: ['prey'], rest: 12 }),
+  ],
+});
+
 export const leopardShark = defineSpecies({
   id: 'leopard-shark',
   tags: ['shark', 'predator'],
   size: [6.5, 8.2],
-  speed: [1.35, 1.55],
+  speed: [0.95, 1.1],
   tunedSpeed: 1.6,
   depthRange: [0.6, 0.82],
   turnRadius: 1.1,
@@ -388,7 +503,8 @@ export const leopardShark = defineSpecies({
     sizeMult: 1.35,
     gait: 'wave',
     neck: 3,
-    headSwing: 0.75,
+    headSwing: 1.1,
+    roundSnout: true,
     fins: [
       { at: 4, width: 3.1, length: 0.65, paired: true },
       { at: 9, width: 1.3, length: 0.35, paired: true },
@@ -444,9 +560,11 @@ export const species = {
   damsel,
   mantaRay,
   eagleRay,
+  mobula,
   humpbackWhale,
   orca,
   whaleShark,
+  stripedMarlin,
   leopardShark,
   garibaldi,
 } as const;

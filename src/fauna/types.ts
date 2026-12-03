@@ -15,10 +15,22 @@ export interface PatternInstance {
   baseColor: string;
   finColor: string;
   headColor?: string;
+  /** The spine rig's dorsal fin, if not `finColor` (the marlin's dark sail). */
+  dorsalColor?: string;
   /** Optional body-space or rig-specific markings drawn clipped inside the body outline. */
   drawMarkings?: (
     ctx: CanvasRenderingContext2D,
     bodyUV: (u: number, v: number) => Vec2,
+    grade: (css: string) => string,
+    creature: Creature,
+  ) => void;
+  /**
+   * Optional markings on the fins a rig marks (the spine rig's `marked` fins), clipped to each fin:
+   * `finUV(a, b)` is `a` from its root (0) to its trailing end (1), `b` from its base (0) out to its full width (1).
+   */
+  drawFinMarkings?: (
+    ctx: CanvasRenderingContext2D,
+    finUV: (a: number, b: number) => Vec2,
     grade: (css: string) => string,
     creature: Creature,
   ) => void;
@@ -150,6 +162,11 @@ export interface SpeciesBlueprint {
   readonly momentum?: number;
   readonly angMomentum?: number;
   readonly maxAccel?: number;
+  /**
+   * How much of last frame's steering carries into this one (default 1: it builds up frame on frame,
+   * the classic restless feel). 0 steers only by what's around it now, for steadier headings (mantas).
+   */
+  readonly steerMemory?: number;
   readonly cruise?: number;
   readonly glow?: number;
   /** Optional period multiplier relative to default size-scaled period. */
@@ -186,6 +203,8 @@ export interface FaunaSpawnSpec {
   readonly minHabitatRadius?: number;
   /** Optional minimum water depth override (m), e.g. for beach fish keeping off the sand. */
   readonly wade?: number;
+  /** School or solitary: spawn them together, heading one way, within this many px of one spot (default: anywhere). */
+  readonly spread?: number;
   /** Optional per-biome depth range override. */
   readonly depthRange?: readonly [number, number];
   /** For `mode: 'visitor'`: seconds between arrivals `[minSec, maxSec]` and optional initial delay `[min, max]`. */

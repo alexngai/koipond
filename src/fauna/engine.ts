@@ -156,10 +156,13 @@ function spawnBiomeFauna(spawners: readonly FaunaSpawnSpec[], world: WaterWorld,
       continue;
     }
     const n = pickCount(sp, w, h);
+    const group = sp.spread ? findWetSpot(world, w, h, wade) : null;
+    const a = rand(0, TAU);
     for (let i = 0; i < n; i++) {
-      const pos = findWetSpot(world, w, h, wade);
+      const pos = group ? { x: group.x + rand(-1, 1) * sp.spread!, y: group.y + rand(-1, 1) * sp.spread! } : findWetSpot(world, w, h, wade);
       if (!pos) continue;
-      creatures.push(createCreature(sp.species, pos.x, pos.y, { wade, depthRange: sp.depthRange }));
+      const heading = group ? { x: Math.cos(a), y: Math.sin(a) } : undefined;
+      creatures.push(createCreature(sp.species, pos.x, pos.y, { wade, depthRange: sp.depthRange, heading }));
     }
   }
 
@@ -205,6 +208,8 @@ function maybeSpawnVisitors(state: BiomeFaunaState, dt: number, w: number, h: nu
 export function stepCreature(c: Creature, ctx: BehaviorContext) {
   c.alarmed = false;
   c.state.keepDepthTurn = null;
+  const memory = c.species.steerMemory ?? 1;
+  if (memory !== 1) c.acc = mul(c.acc, memory);
 
   // Separate pre-velocity steering rules (flock, chase, flee, keepDepth) from velocity-shaping rules.
   const preKinds = new Set(['flock', 'predatorChase', 'flee', 'keepDepth']);

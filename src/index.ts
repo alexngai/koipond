@@ -10,8 +10,7 @@
 //     id: 'ocean-giants',
 //     fauna: [
 //       ...biomes.reef.fauna,
-//       { species: species.mantaRay, mode: 'solitary', count: 2 },
-//       { species: species.humpbackWhale, mode: 'visitor', every: [60, 120] },
+//       { species: species.mobula, mode: 'school', count: [6, 10], spread: 220 },
 //     ],
 //   });
 //   createPond({ biome: oceanGiants });

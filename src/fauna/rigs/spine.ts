@@ -1,6 +1,6 @@
 // Lateral-spine body rig: powers schooling reef fish, damselfish, koi, salmon, reef sharks,
 // whale sharks, leopard sharks, and eels with exact flat-vector silhouettes & UV pattern clipping.
-import { add, lerpV, mag, mul, norm, ortho, sub } from '../math.ts';
+import { add, clamp, dot, lerpV, mag, mul, norm, ortho, sub } from '../math.ts';
 import { PACE } from '../behaviors.ts';
 import type { BodyRig, Creature, RigDrawContext } from '../types.ts';
 import type { Vec2, WaterWorld } from '../../engine/world.ts';
@@ -12,8 +12,13 @@ export interface FinSpec {
   paired?: boolean; // default true (left + right); false draws only `side`
   side?: 1 | -1;
   above?: boolean; // draw over body outline (e.g. dorsal fin on predator)
+  marked?: boolean; // the pattern's fin markings on it (whale shark pectorals)
+  fold?: number; // swings back about its root by up to this angle (radians), toward flush, as the fish speeds up (marlin)
   shape?: readonly number[];
 }
+
+const FOLD = [0.55, 0.95];
+const FOLD_EASE = 400;
 
 export interface TailSpec {
   length: number; // in segment lengths
@@ -24,6 +29,11 @@ export interface TailSpec {
 export interface DorsalSpec {
   from: number; // starting spine index
   widths: readonly number[];
+  /**
+   * A sail (marlin): it lies over toward the inside of the body's bend, all the way at this bend (radians),
+   * edge-on when straight, and folds flush as the fish speeds up.
+   */
+  sail?: number;
 }
 
 export interface SpineRigOptions {
@@ -33,6 +43,7 @@ export interface SpineRigOptions {
   neck?: number;
   headSwing?: number; // in multiples of `creature.size`
   headEnd?: number; // segment count for two-tone head overlay (salmon)
+  roundSnout?: boolean; // a rounded nose (leopard shark), broad and flat on a wide head (whale shark), instead of a point
   fins?: readonly FinSpec[];
   tail?: TailSpec;
   dorsal?: DorsalSpec;
@@ -58,26 +69,65 @@ export function spineRig(opts: SpineRigOptions): BodyRig {
   const underFins = fins.filter((f) => !f.above);
   const overFins = fins.filter((f) => f.above);
 
+  // How far folding fins (FinSpec.fold, a sail) stand out: fully up to FOLD[0] of top speed, flush by
+  // FOLD[1]. A sail also leans (-1..1) toward the inside of the turn, from the body's path (not its
+  // beat). Both ease over ~FOLD_EASE ms so they sweep rather than snap.
+  const folds = !!opts.fins?.some((f) => f.fold) || !!opts.dorsal?.sail;
+  const easeFolds = (c: Creature, nowMs: number) => {
+    const t = clamp((mag(c.v) / c.speed - FOLD[0]) / (FOLD[1] - FOLD[0]), 0, 1);
+    const target = { spread: 1 - t * t * (3 - 2 * t), lean: 0 };
+    const d = opts.dorsal;
+    if (d?.sail) {
+      const s = c.segments;
+      const at = (i: number) => s[Math.min(s.length - 1, d.from + i)];
+      const [front, back] = [sub(at(0), at(d.widths.length >> 1)), sub(at(d.widths.length >> 1), at(d.widths.length - 1))];
+      target.lean = Math.tanh(Math.atan2(back.x * front.y - back.y * front.x, dot(back, front)) / d.sail);
+    }
+    const last = c.state.foldMs as number | undefined;
+    const k = last === undefined ? 1 : 1 - Math.exp(-Math.max(0, nowMs - last) / FOLD_EASE);
+    for (const key of ['spread', 'lean'] as const) {
+      const was = c.state[key] as number | undefined;
+      c.state[key] = was === undefined ? target[key] : was + (target[key] - was) * k;
+    }
+    c.state.foldMs = nowMs;
+  };
+  const spread = (c: Creature) => (c.state.spread as number | undefined) ?? 1;
+
   const drawFin = (dc: RigDrawContext, s: Vec2[], fin: FinSpec, left: boolean) => {
     const { ctx, creature: c, shadowPass } = dc;
     const shape = fin.shape ?? DEFAULT_FIN_SHAPE;
     const at = Math.min(fin.at, s.length - 1);
-    const along = sub(s[at], s[at - 1]);
-    const side = mul(ortho(along), left ? 1 : -1);
-    const step = mul(norm(along), c.size * fin.length);
+    const back = norm(sub(s[at], s[at - 1]));
+    const side = mul(ortho(back), left ? 1 : -1);
+    const [len, w] = [c.size * fin.length, c.size * fin.width];
+    // A point `a` fin lengths back and `b` widths out from the spine; a folding fin swings back about its root.
+    const turn = fin.fold ? fin.fold * (1 - spread(c)) : 0;
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+    const root = add(s[at], mul(side, shape[0] * w));
+    const place = (a: number, b: number) => {
+      const [x, y] = [a * len, (b - shape[0]) * w];
+      return add(root, add(mul(back, x * cos + y * sin), mul(side, y * cos - x * sin)));
+    };
     ctx.beginPath();
     ctx.moveTo(s[at].x, s[at].y);
     for (let m = 0; m < shape.length; m++) {
-      const p = add(add(s[at], mul(step, m)), mul(side, shape[m] * c.size * fin.width));
+      const p = place(m, shape[m]);
       ctx.lineTo(p.x, p.y);
     }
-    const tip = add(add(s[at], mul(step, shape.length - 2)), mul(side, 0.35 * c.size * fin.width));
+    const tip = place(shape.length - 2, 0.35);
     ctx.lineTo(tip.x, tip.y);
     ctx.closePath();
     ctx.fillStyle = dc.color(c.pattern.finColor);
     ctx.shadowColor = dc.color(c.pattern.baseColor);
     ctx.shadowBlur = !shadowPass && c.glow > 0 ? 2 : 0;
     ctx.fill();
+    if (fin.marked && !shadowPass && c.pattern.drawFinMarkings) {
+      const reach = shape.length - 1;
+      ctx.save();
+      ctx.clip();
+      c.pattern.drawFinMarkings(ctx, (a, b) => place(a * reach, b), dc.color, c);
+      ctx.restore();
+    }
   };
 
   const drawTail = (dc: RigDrawContext, s: Vec2[], tail: TailSpec) => {
@@ -132,9 +182,14 @@ export function spineRig(opts: SpineRigOptions): BodyRig {
   const drawDorsal = (dc: RigDrawContext, s: Vec2[], dorsal: DorsalSpec) => {
     const { ctx, creature: c } = dc;
     const widths = dorsal.widths;
+    const at = (i: number) => Math.min(s.length - 1, dorsal.from + i);
+    const lean = dorsal.sail ? ((c.state.lean as number | undefined) ?? 0) * spread(c) : 0;
+    // k = ±1 the two edges; a sail's are its folded ridge and its free edge, out on the bend's inside.
     const edge = (i: number, k: number) => {
-      const idx = Math.min(s.length - 1, dorsal.from + i);
-      return add(s[idx], mul(ortho(sub(s[idx - 1], s[idx])), k * widths[i] * c.size));
+      const idx = at(i);
+      const w = widths[i] * c.size;
+      const off = !dorsal.sail ? k * w : k > 0 ? Math.max(0.04 * w, lean * w) : Math.min(-0.04 * w, lean * w);
+      return add(s[idx], mul(ortho(sub(s[idx - 1], s[idx])), off));
     };
     ctx.beginPath();
     for (let i = 0; i < widths.length; i++) {
@@ -147,20 +202,26 @@ export function spineRig(opts: SpineRigOptions): BodyRig {
       ctx.lineTo(p.x, p.y);
     }
     ctx.closePath();
-    ctx.fillStyle = dc.color(c.pattern.finColor);
+    ctx.fillStyle = dc.color(c.pattern.dorsalColor ?? c.pattern.finColor);
     ctx.fill();
   };
 
   const drawOutline = (dc: RigDrawContext, s: Vec2[], scale: number, fillCss: string, end = profile.length) => {
     const { ctx, creature: c, shadowPass } = dc;
+    const edge = (i: number, k: number) => add(s[i], mul(ortho(sub(s[i - 1], s[i])), k * profile[i] * c.size * scale));
     ctx.beginPath();
-    ctx.moveTo(s[0].x, s[0].y);
-    for (let i = 1; i < end; i++) {
-      const p = add(s[i], mul(ortho(sub(s[i - 1], s[i])), profile[i] * c.size * scale));
+    if (opts.roundSnout) {
+      // From one side of the head round through the snout's tip to the other.
+      const [r, l, fwd] = [edge(1, -1), edge(1, 1), mul(sub(s[0], s[1]), 4 / 3)];
+      ctx.moveTo(r.x, r.y);
+      ctx.bezierCurveTo(r.x + fwd.x, r.y + fwd.y, l.x + fwd.x, l.y + fwd.y, l.x, l.y);
+    } else ctx.moveTo(s[0].x, s[0].y);
+    for (let i = opts.roundSnout ? 2 : 1; i < end; i++) {
+      const p = edge(i, 1);
       ctx.lineTo(p.x, p.y);
     }
     for (let i = end - 1; i > 0; i--) {
-      const p = add(s[i], mul(ortho(sub(s[i], s[i - 1])), profile[i] * c.size * scale));
+      const p = edge(i, -1);
       ctx.lineTo(p.x, p.y);
     }
     ctx.closePath();
@@ -191,46 +252,33 @@ export function spineRig(opts: SpineRigOptions): BodyRig {
         seg.y += drift.y;
       }
       const clock = advanceBeat(c, nowMs * PACE, world);
-      if (opts.gait === 'wave') {
-        const s = c.segments;
-        s[0] = { x: c.x, y: c.y };
-        for (let i = 1; i < s.length; i++) {
-          s[i] = sub(s[i - 1], mul(norm(sub(s[i - 1], s[i])), c.size));
-        }
-        const beat = clock / c.period + c.phase;
-        const headSwing = headSwingMul * c.size;
-        const front = c.amplitude ? headSwing / c.amplitude : 0;
-        const eff = Math.max(c.effort, 0.65);
-        c.shape = s.map((p, i) => {
-          const u = i / (s.length - 1);
-          const side = ortho(i ? sub(s[i - 1], s[i]) : sub(s[0], s[1]));
-          const tail = (0.06 + 0.94 * u * u) * Math.sin(beat - 5.6 * u);
-          const fore = u < 0.6 && front ? front * (1 - u / 0.6) ** 1.5 * Math.sin(beat - 5.6 + Math.PI) : 0;
-          return add(p, mul(side, c.amplitude * eff * (tail + fore)));
-        });
-        const neckPt = c.shape[neck];
-        const snout = sub(c.shape[0], neckPt);
-        for (let i = 1; i < neck; i++) {
-          c.shape[i] = add(neckPt, mul(snout, (neck - i) / neck));
-        }
-        c.sway = Math.cos(beat - 5.6) * eff;
-      } else {
-        const prev = c.segments[0];
-        const eff = Math.max(c.effort, 0.65);
-        const wag = Math.sin(clock / c.period + c.phase) * c.amplitude * eff;
-        let head = add(c, mul(ortho(c.heading), wag));
-        let step = sub(head, prev);
-        if (mag(step) > 2 * PACE) head = add(prev, mul(norm(step), 2 * PACE));
-        c.segments[0] = head;
-        const wave = (profile.length / 2) * Math.PI;
-        for (let i = 1; i < profile.length; i++) {
-          step = sub(c.segments[i - 1], c.segments[i]);
-          step = add(step, mul(ortho(step), (Math.sin(clock / c.period + i * wave + c.phase) * eff * 1.25 * i) / profile.length));
-          c.segments[i] = sub(c.segments[i - 1], mul(norm(step), c.size));
-        }
-        c.shape = c.segments;
-        c.sway = Math.sin(clock / c.period + profile.length * wave + c.phase) * eff;
+      // The body trails along the head's path and a wave runs down it, the same at a crawl as at a dash.
+      // 'wave' (long fish) keeps the forebody still and whips the tail; 'headLead' (small, deep-bodied
+      // reef fish) flexes all of it, the head yawing too: [head, tail] sway in amplitudes, k the wave's lag.
+      const [head, tailAmp, k] = opts.gait === 'headLead' ? [0.4, 1.6, 6] : [0.06, 1, 5.6];
+      const s = c.segments;
+      s[0] = { x: c.x, y: c.y };
+      for (let i = 1; i < s.length; i++) {
+        s[i] = sub(s[i - 1], mul(norm(sub(s[i - 1], s[i])), c.size));
       }
+      const beat = clock / c.period + c.phase;
+      const headSwing = headSwingMul * c.size;
+      const front = c.amplitude ? headSwing / c.amplitude : 0;
+      const eff = Math.max(c.effort, 0.65);
+      c.shape = s.map((p, i) => {
+        const u = i / (s.length - 1);
+        const side = ortho(i ? sub(s[i - 1], s[i]) : sub(s[0], s[1]));
+        const tail = (head + (tailAmp - head) * u * u) * Math.sin(beat - k * u);
+        const fore = u < 0.6 && front ? front * (1 - u / 0.6) ** 1.5 * Math.sin(beat - k + Math.PI) : 0;
+        return add(p, mul(side, c.amplitude * eff * (tail + fore)));
+      });
+      const neckPt = c.shape[neck];
+      const snout = sub(c.shape[0], neckPt);
+      for (let i = 1; i < neck; i++) {
+        c.shape[i] = add(neckPt, mul(snout, (neck - i) / neck));
+      }
+      c.sway = Math.cos(beat - k) * eff;
+      if (folds) easeFolds(c, nowMs);
     },
     translate(c, jump) {
       for (const p of c.segments) {
@@ -255,13 +303,10 @@ export function spineRig(opts: SpineRigOptions): BodyRig {
       const prevAlpha = ctx.globalAlpha;
       if (c.tuck > 0.001) ctx.globalAlpha = prevAlpha * (1 - 0.55 * c.tuck);
 
-      for (const f of underFins) {
-        if (f.paired === false) drawFin(dc, s, f, (f.side ?? 1) > 0);
-        else {
-          drawFin(dc, s, f, true);
-          drawFin(dc, s, f, false);
-        }
-      }
+      const fin = (f: FinSpec) => {
+        for (const left of f.paired === false ? [(f.side ?? 1) > 0] : [true, false]) drawFin(dc, s, f, left);
+      };
+      underFins.forEach(fin);
       if (opts.tail) drawTail(dc, s, opts.tail);
       drawOutline(dc, s, scale, c.pattern.baseColor);
 
@@ -278,13 +323,7 @@ export function spineRig(opts: SpineRigOptions): BodyRig {
       }
 
       if (opts.dorsal) drawDorsal(dc, s, opts.dorsal);
-      for (const f of overFins) {
-        if (f.paired === false) drawFin(dc, s, f, (f.side ?? 1) > 0);
-        else {
-          drawFin(dc, s, f, true);
-          drawFin(dc, s, f, false);
-        }
-      }
+      overFins.forEach(fin);
 
       ctx.shadowBlur = 0;
       if (c.tuck > 0.001) ctx.globalAlpha = prevAlpha;

@@ -5,12 +5,23 @@ import type { HabitatKind, Vec2 } from '../engine/world.ts';
 
 const HOLD_PHASE = Math.random() * 6.283;
 export const PACE = 1.69; // 1.3 x 1.3 (matches legacy swim speed scaling)
+const SWIRL = 0.6; // how much a bait ball mills round (vs edging off as one)
 
 function steerToward(c: Creature, target: Vec2, scale: number, toward: boolean) {
   const d = dist(c, target);
   if (d >= c.eyesight) return;
   const k = scale * ((c.eyesight - d) / c.eyesight) * (toward ? 1 : -1);
   c.acc = add(c.acc, { x: (target.x - c.x) * k, y: (target.y - c.y) * k }, 1 - c.momentum);
+}
+
+/** Turns `c.v` toward `want` by at most `turn` rad and eases its speed toward `want`'s, never braking through zero to reverse. */
+function steerVelocity(c: Creature, want: Vec2, turn: number, ease: number) {
+  const speed = mag(c.v);
+  const from = speed > 1e-3 ? mul(c.v, 1 / speed) : c.heading;
+  const target = mag(want);
+  const to = target > 1e-3 ? mul(want, 1 / target) : from;
+  const a = Math.atan2(from.x * to.y - from.y * to.x, dot(from, to));
+  c.v = mul(rotate(from, clamp(a, -turn, turn)), speed + (target - speed) * ease);
 }
 
 /** Smooth minimum of real water depth and rounded screen edges (so edge corners push back to sea). */
@@ -24,7 +35,10 @@ export function effectiveSeaDepth(c: Creature, x: number, y: number, ctx: Behavi
 }
 
 export const behaviors = {
-  /** Boids schooling: distance-weighted cohesion, alignment, and personal-space separation. */
+  /**
+   * Boids schooling: distance-weighted cohesion, alignment, and personal-space separation. Alignment
+   * fades while the school is balled up (`baitBall`), so it can mill.
+   */
   flock(opts: {
     personalSpace: number;
     flockDistance: number;
@@ -36,31 +50,41 @@ export const behaviors = {
     return {
       kind: 'flock',
       step(c, ctx) {
+        // The hot loop (every fish against every other): squared distances to reject, and plain sums.
         const center = { x: 0, y: 0 };
         const vel = { x: 0, y: 0 };
+        const apart = { x: 0, y: 0 };
         let n = 0;
         const { all, selfIndex } = ctx;
+        const sight = c.eyesight;
+        const room = opts.personalSpace + c.size;
         for (let i = 0; i < all.length; i++) {
           if (i === selfIndex) continue;
           const o = all[i];
           const same = opts.matchTag ? o.tags.has(opts.matchTag) : o.species.id === c.species.id;
           if (!same) continue;
-          const d = dist(c, o);
-          if (d >= c.eyesight) continue;
-          const w = 1 - d / c.eyesight;
+          const dx = c.x - o.x;
+          const dy = c.y - o.y;
+          const d2 = dx * dx + dy * dy;
+          if (d2 >= sight * sight) continue;
+          const d = Math.sqrt(d2);
+          const w = 1 - d / sight;
           center.x += o.x * w;
           center.y += o.y * w;
           vel.x += o.v.x * w;
           vel.y += o.v.y * w;
           n += w;
-          const room = opts.personalSpace + c.size;
-          if (d < room) {
-            c.acc = add(c.acc, mul(norm(sub(c, o)), opts.separationScale * room * (1 - d / room)), 1 - c.momentum);
+          if (d < room && d > 0) {
+            const push = (opts.separationScale * room * (1 - d / room)) / d;
+            apart.x += dx * push;
+            apart.y += dy * push;
           }
         }
+        c.acc = add(c.acc, apart, 1 - c.momentum);
         if (n > 0) {
           const cohesion = { x: (center.x / n - c.x) / opts.flockDistance, y: (center.y / n - c.y) / opts.flockDistance };
-          const alignment = { x: (vel.x / n - c.v.x) / opts.matchVelFactor, y: (vel.y / n - c.v.y) / opts.matchVelFactor };
+          const match = (1 - 0.9 * ((c.state.ball as number) || 0)) / opts.matchVelFactor;
+          const alignment = { x: (vel.x / n - c.v.x) * match, y: (vel.y / n - c.v.y) * match };
           c.acc = add(c.acc, add(cohesion, alignment), 1 - c.momentum);
         }
       },
@@ -81,6 +105,206 @@ export const behaviors = {
           steerToward(c, o, scale, true);
           c.alarmed = true;
         }
+      },
+    };
+  },
+
+  /**
+   * Schooling prey under attack: when a hunting threat (one whose `state.hunt` isn't 'roam') comes within
+   * `alarm` px the alarm spreads through the school (fish within `gather` px), which pulls into a tight
+   * ball, swirling round its middle all one way as it edges off away from the threat. Fish in a striker's
+   * path dart aside off its line and let it through, then fall back in; it loosens a few seconds after the
+   * threat has gone or given up.
+   */
+  baitBall(opts: { threatTags: readonly string[]; alarm?: number; gather?: number }): BehaviorRule {
+    const alarm = opts.alarm ?? 320;
+    const gather = opts.gather ?? 350;
+    return {
+      kind: 'baitBall',
+      step(c, ctx) {
+        // In one pass: the nearest hunting threat, and the school round it (its middle, which way it's
+        // milling, how alarmed it is).
+        let threat: Creature | undefined;
+        let near = Infinity;
+        let [x, y, vx, vy, turn, n, alarmed, votes] = [0, 0, 0, 0, 0, 0, 0, 0];
+        for (const o of ctx.all) {
+          if (o.species === c.species) {
+            const [dx, dy] = [o.x - c.x, o.y - c.y];
+            if (dx * dx + dy * dy > gather * gather) continue;
+            x += o.x;
+            y += o.y;
+            vx += o.v.x;
+            vy += o.v.y;
+            turn += o.x * o.v.y - o.y * o.v.x;
+            n++;
+            votes += (o.state.mill as number) || 0;
+            if (o !== c) alarmed = Math.max(alarmed, (o.state.ball as number) || 0);
+          } else if (o.state.hunt !== 'roam' && opts.threatTags.some((t) => o.tags.has(t))) {
+            const d = dist(c, o);
+            if (d < near) [near, threat] = [d, o];
+          }
+        }
+        // Alarm spreads through the school, and dies away a few seconds after the threat has gone.
+        const own = ((c.state.ball as number) || 0) + (near < alarm ? 2 : -0.4) * ctx.dt;
+        const ball = clamp(Math.max(own, 0.85 * alarmed), 0, 1);
+        c.state.ball = ball;
+        if (!ball) {
+          c.state.mill = 0;
+          return;
+        }
+        if (threat && near < 110) {
+          // In its path: dart aside, off its line, going its way a little.
+          const way = mag(threat.v) > 1e-3 ? norm(threat.v) : threat.heading;
+          const off = sub(c, threat);
+          const side = way.x * off.y - way.y * off.x >= 0 ? 1 : -1;
+          c.v = lerpV(c.v, mul(norm(add({ x: -way.y * side, y: way.x * side }, way, 0.3)), c.speed), 0.35);
+          return;
+        }
+        const center = { x: x / n, y: y / n };
+        // Which way to mill: as most of the school does, or (till it's decided) as it's turning.
+        const spin = turn - (center.x * vy - center.y * vx);
+        const sense = (votes || spin) >= 0 ? 1 : -1;
+        c.state.mill = sense;
+        const out = sub(c, center);
+        const d = mag(out);
+        if (d < 1) return;
+        const radius = Math.max(25, 11 * Math.sqrt(n)); // about how tight n fish pack
+        const around = { x: (-out.y / d) * sense, y: (out.x / d) * sense };
+        // The ball edges off away from the threat, and on the way the school was going.
+        const flow = add(mul(norm({ x: vx, y: vy }), 0.5), threat && near < alarm ? norm(sub(center, threat)) : { x: 0, y: 0 }, 0.5);
+        const want = mul(norm(add(add(mul(around, SWIRL), flow), out, -clamp((d - radius) / radius, 0, 1.5) / d)), 0.85 * c.speed);
+        c.v = lerpV(c.v, want, 0.6 * ball);
+      },
+    };
+  },
+
+  /**
+   * Billfish hunting a bait ball, in bouts: locks onto the thickest ball of `preyTags` it can see and
+   * follows it as it drifts, splits and flees, circling it, herding it, and now and then (one hunter at a
+   * time) dashing through its middle, then swinging back round. Each
+   * strike sates it a little (`strikes` of them a bout) and hunting tires it (`tire` s at most); then it
+   * roams (`state.hunt` 'roam') until it's
+   * hungry again after about `rest` s, joining sooner if another nearby has just started one. Sets `state.lit`
+   * (0..1) while hunting, for patterns that light up as a hunting marlin's do.
+   */
+  baitBallHunt(opts: {
+    preyTags: readonly string[];
+    strikeEvery?: readonly [number, number];
+    strikes?: readonly [number, number];
+    rest?: number;
+    tire?: number;
+  }): BehaviorRule {
+    const every = opts.strikeEvery ?? [3, 7];
+    const [fewest, most] = opts.strikes ?? [3, 6];
+    const rest = opts.rest ?? 30;
+    const tire = opts.tire ?? 45;
+    const isPrey = (o: Creature) => opts.preyTags.some((t) => o.tags.has(t));
+    return {
+      kind: 'baitBallHunt',
+      init(c) {
+        c.state.appetite = rand(0, 1);
+        c.state.hunt = 'roam';
+        c.state.timer = rand(1, every[1]);
+        c.state.sense = Math.random() < 0.5 ? 1 : -1;
+        c.state.lit = 0;
+      },
+      step(c, ctx) {
+        const lit = (c.state.lit as number) || 0;
+        if (c.state.hunt === 'roam') {
+          // Hungry again, or another in sight has just started a hunt: join in.
+          const appetite = ((c.state.appetite as number) || 0) + ctx.dt / rest;
+          const joining =
+            appetite > 0.4 &&
+            ctx.all.some((o) => o.species === c.species && o.state.hunt !== 'roam' && ctx.nowMs - (o.state.since as number) < 4000 && dist(c, o) < c.eyesight);
+          c.state.appetite = appetite;
+          c.state.lit = Math.max(0, lit - 0.4 * ctx.dt);
+          if (appetite < 1 && !joining) return;
+          [c.state.hunt, c.state.timer, c.state.appetite, c.state.since] = ['circle', rand(1, every[1]), 1, ctx.nowMs];
+        }
+        // Spent, it gives up and roams off (finishing any strike first).
+        c.state.appetite = (c.state.appetite as number) - ctx.dt / tire;
+        if ((c.state.appetite as number) <= 0 && c.state.hunt === 'circle') {
+          c.state.hunt = 'roam';
+          return;
+        }
+        // The ball it's on: followed from where it was (the prey round its last middle, twice over, so it
+        // settles on the thick of it), so it keeps to one ball as the school splits and flees; a fresh one
+        // (the thickest of the prey in sight, nearer ones counting a little more) only once that's lost.
+        const gatherAt = (x: number, y: number, reach: number) => {
+          const ball = { x: 0, y: 0, vx: 0, vy: 0, n: 0 };
+          for (const o of ctx.all) {
+            if (!isPrey(o) || (o.x - x) ** 2 + (o.y - y) ** 2 > reach * reach) continue;
+            ball.x += o.x;
+            ball.y += o.y;
+            ball.vx += o.v.x;
+            ball.vy += o.v.y;
+            ball.n++;
+          }
+          return ball.n ? { x: ball.x / ball.n, y: ball.y / ball.n, vx: ball.vx / ball.n, vy: ball.vy / ball.n, n: ball.n } : undefined;
+        };
+        const reach = (n: number) => Math.max(160, 16 * Math.sqrt(n));
+        const follow = (b: { x: number; y: number; n: number } | undefined) => b && gatherAt(b.x, b.y, reach(b.n));
+        let ball = c.state.bn ? follow(follow({ x: c.state.bx as number, y: c.state.by as number, n: c.state.bn as number })) : undefined;
+        if (!ball || ball.n < 4 || dist(c, ball) > c.eyesight) {
+          let near: Creature | undefined;
+          let best = -Infinity;
+          for (const o of ctx.all) {
+            const d = o === c || !isPrey(o) ? Infinity : dist(c, o);
+            if (d > c.eyesight) continue;
+            let crowd = 0;
+            for (const p of ctx.all) if (isPrey(p) && dist(o, p) < 120) crowd++;
+            if (crowd - d / 150 > best) [best, near] = [crowd - d / 150, o];
+          }
+          ball = near && follow(gatherAt(near.x, near.y, 160));
+        }
+        [c.state.bx, c.state.by, c.state.bn] = ball ? [ball.x, ball.y, ball.n] : [0, 0, 0];
+        if (!ball) {
+          c.state.hunt = 'circle';
+          c.state.lit = Math.max(0, lit - 0.4 * ctx.dt);
+          return;
+        }
+        const drift = { x: ball.vx, y: ball.vy };
+        const to = sub(ball, c);
+        const d = Math.max(mag(to), 1);
+        const dir = mul(to, 1 / d);
+        const radius = Math.max(25, 11 * Math.sqrt(ball.n));
+        const len = 2 * c.species.rig.bodyLength(c);
+        const orbit = radius + 0.8 * len;
+        let timer = (c.state.timer as number) - ctx.dt;
+        let want: Vec2;
+        let [turn, grip] = [0.06, 0.08];
+        if (c.state.hunt === 'strike') {
+          // Through the middle: done once it's there, or has been near and is past it.
+          want = mul(dir, c.speed);
+          [turn, grip] = [0.12, 0.25];
+          const closest = Math.min(c.state.closest as number, d);
+          c.state.closest = closest;
+          const past = closest < radius && dot(c.heading, dir) < 0;
+          if (d < 0.35 * radius || past || timer < 0) [c.state.hunt, timer] = ['recover', rand(0.5, 0.9)];
+        } else if (c.state.hunt === 'recover') {
+          want = mul(c.heading, 0.8 * c.speed);
+          if (timer < 0) {
+            c.state.appetite = (c.state.appetite as number) - 1 / rand(fewest, most); // each strike sates it a little
+            [c.state.hunt, timer] = ['circle', rand(every[0], every[1])];
+            if (Math.random() < 0.3) c.state.sense = -(c.state.sense as number);
+          }
+        } else {
+          // Circle just outside the ball, keeping up with it, herding it; chasing harder if it's getting away.
+          const sense = c.state.sense as number;
+          const around = { x: -dir.y * sense, y: dir.x * sense };
+          const gap = clamp((d - orbit) / orbit, -1, 1);
+          want = add(drift, norm(add(around, dir, 1.6 * gap)), (0.5 + 0.4 * Math.max(0, gap)) * c.speed);
+          const striking = ctx.all.some((o) => o !== c && o.species === c.species && o.state.hunt === 'strike');
+          if (timer < 0 && !striking && d < 1.5 * orbit) [c.state.hunt, timer, c.state.closest] = ['strike', 2.5, d];
+        }
+        // Keep clear of the other hunters.
+        for (const o of ctx.all) {
+          const g = o !== c && o.species === c.species ? dist(c, o) : Infinity;
+          if (g < 0.8 * len) want = add(want, norm(sub(c, o)), 0.6 * c.speed * (1 - g / (0.8 * len)));
+        }
+        c.state.timer = timer;
+        c.state.lit = Math.min(1, lit + 1.5 * ctx.dt);
+        steerVelocity(c, want, turn, grip);
       },
     };
   },

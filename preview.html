@@ -231,7 +231,7 @@
             </div>
             <div class="slider-row">
               <label for="sl-reach">Stalk Length</label>
-              <input id="sl-reach" type="range" min="110" max="560" step="10" value="310" />
+              <input id="sl-reach" type="range" min="110" max="560" step="10" value="465" />
               <span class="val" id="val-reach">310px</span>
             </div>
             <div class="slider-row">
@@ -260,7 +260,7 @@
           </div>
           <div id="school-row" class="slider-row">
             <label for="sl-school">School Size</label>
-            <input id="sl-school" type="range" min="0" max="80" step="5" value="35" />
+            <input id="sl-school" type="range" min="0" max="240" step="5" value="35" />
             <span class="val" id="val-school">35</span>
           </div>
           <div class="hint">
@@ -279,10 +279,12 @@
             <input id="sl-glints" type="range" min="0" max="1" step="0.05" value="0.45" />
             <span class="val" id="val-glints">0.45</span>
           </div>
-          <div class="slider-row">
-            <label for="sl-sheen">Sky Sheen</label>
-            <input id="sl-sheen" type="range" min="0" max="1" step="0.05" value="0" />
-            <span class="val" id="val-sheen">0.00</span>
+          <div>
+            <div class="section-label">Surface Layers</div>
+            <div id="layer-sliders" style="display: flex; flex-direction: column; gap: 7px"></div>
+            <div class="hint" id="layer-note" style="display: none; margin-top: 4px">
+              This biome draws its own water: marine snow &amp; light rays apply on Kelp, Reef, Pond &amp; Pelagic.
+            </div>
           </div>
           <div>
             <div class="section-label">Render Quality</div>

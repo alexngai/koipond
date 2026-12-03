@@ -158,7 +158,7 @@ export const patterns = {
     };
   },
 
-  /** Regular or scattered pale spots + faint bars (whale shark, eagle ray). */
+  /** Regular or scattered pale spots + faint bars (eagle ray). */
   spots(opts: {
     base: RGB;
     fin: RGB;
@@ -224,6 +224,199 @@ export const patterns = {
     };
   },
 
+  /**
+   * Whale shark: pale spots in gently curving rows from head to tail, rows of big spots with rows of
+   * small ones between; on the head, smaller and denser, scattered rather than in rows. Roughly
+   * mirrored across the spine, and none touching (settled on the first draw). The rows lie on a rounded back: they crowd toward the
+   * body's edges and their spots foreshorten there, and as it narrows they wrap further round its
+   * sides and out of sight (spine rigs). Smaller spots on its `marked` fins.
+   */
+  whaleShark(opts: { base: RGB; fin: RGB; spot: RGB; rows?: number }): SurfacePattern {
+    return {
+      create(): PatternInstance {
+        const light = rand(0.93, 1.07);
+        const [r, g, b] = opts.spot;
+        const rows = opts.rows ?? 11; // odd: big rows at the middle and both edges
+        const ramp = (x: number, from: number, to: number) => Math.min(1, Math.max(0, (x - from) / (to - from)));
+        // [across (-1..1 of the widest half-width), along (0 snout .. 1 tail), radius in sizes]
+        type Spot = readonly [number, number, number];
+        // Each group: a spot and its rough mirror across the spine (one alone on it), kept or dropped together.
+        const groups: Spot[][] = [];
+        const pair = (spot: Spot) =>
+          groups.push(
+            Math.abs(spot[0]) < 0.04
+              ? [spot]
+              : [spot, [-spot[0] + rand(-0.025, 0.025), spot[1] + rand(-0.0025, 0.0025), spot[2] * rand(0.85, 1.15)]],
+          );
+        for (let j = 0; j <= (rows - 1) / 2; j++) {
+          const big = j % 2 === 0;
+          const across = -0.86 + (j / (rows - 1)) * 1.72;
+          const [step, size] = big ? [0.026, 0.11] : [0.017, 0.055];
+          const bow = rand(-0.05, 0.05);
+          for (let u = 0.03 + rand(0, step); u < 0.78; u += step * rand(0.8, 1.2)) {
+            if (Math.random() < 0.06 + 0.6 * (1 - ramp(u, 0.05, 0.2))) continue; // rows fade in behind the head
+            const head = 0.55 + 0.45 * ramp(u, 0.03, 0.2); // finer toward the snout
+            pair([across + bow * Math.sin((Math.PI * (u - 0.03)) / 0.75) + rand(-0.03, 0.03), u, size * head * rand(0.8, 1.2)]);
+          }
+        }
+        // The head: smaller spots, denser and scattered rather than in rows, thinning out behind it.
+        for (let u = 0.012; u < 0.28; u += 0.0095) {
+          const fade = ramp(u, 0.04, 0.28);
+          for (let across = -0.95; across <= 0.02; across += 0.08) {
+            if (Math.random() < (1 - fade) ** 1.3)
+              pair([across + rand(-0.032, 0.032), u + rand(-0.0038, 0.0038), rand(0.035, 0.065) * (1 + fade)]);
+          }
+        }
+        let kept: Spot[] | undefined; // those clear of each other, found on the first draw
+        // On marked fins, a jittered grid from root to trailing end (a) and base out to edge (b).
+        const finSpots = Array.from({ length: 80 }, (_, i) => [
+          ((i % 8) + 0.5 + rand(-0.3, 0.3)) / 8,
+          (Math.floor(i / 8) + 0.5 + rand(-0.3, 0.3)) / 10,
+          rand(0.05, 0.09),
+        ]);
+        const spotCss = `rgba(${r},${g},${b},0.72)`;
+        return {
+          baseColor: tintRgb(opts.base, light, 1),
+          finColor: tintRgb(opts.fin, light, 1),
+          drawMarkings(ctx, bodyUV, grade, creature) {
+            ctx.shadowBlur = 0;
+            // The body's half-width at `u`, and which way is across it there.
+            const section = (u: number) => {
+              const [m, e] = [bodyUV(u, 0), bodyUV(u, 1)];
+              return [Math.hypot(e.x - m.x, e.y - m.y), Math.atan2(e.y - m.y, e.x - m.x)] as const;
+            };
+            let widest = 0;
+            for (let u = 0; u <= 0.5; u += 0.05) widest = Math.max(widest, section(u)[0]);
+
+            const place = ([across, u, rad]: Spot) => {
+              const [w, angle] = section(u);
+              // How far round the back from the spine (rad; pi/2 the edge seen from above): a row keeps
+              // about its distance round as the body narrows, so it wraps further down the side.
+              const round = across * (Math.PI / 2) * (0.5 * widest / w + 0.5);
+              if (Math.abs(round) > 1.4) return undefined;
+              return { q: bodyUV(u, Math.sin(round)), angle, round, r: Math.max(1, rad * creature.size) };
+            };
+            if (!kept) {
+              // Biggest first, keeping a group only if none of its spots touches one kept already.
+              type Placed = NonNullable<ReturnType<typeof place>>;
+              const placed: Placed[] = [];
+              const clear = (p: Placed, others: Placed[]) =>
+                others.every((o) => Math.hypot(o.q.x - p.q.x, o.q.y - p.q.y) > 1.25 * (o.r + p.r));
+              kept = [];
+              for (const group of [...groups].sort((a, b) => b[0][2] - a[0][2])) {
+                const ps = group.map(place).filter((p): p is Placed => !!p);
+                if (ps.every((p, k) => clear(p, placed) && clear(p, ps.slice(0, k)))) {
+                  placed.push(...ps);
+                  kept.push(...group);
+                }
+              }
+            }
+
+            ctx.fillStyle = grade(spotCss);
+            ctx.beginPath();
+            for (const spot of kept) {
+              const p = place(spot);
+              if (!p) continue;
+              const rx = Math.max(0.6, p.r * Math.cos(p.round)); // foreshortened across
+              ctx.moveTo(p.q.x + rx * Math.cos(p.angle), p.q.y + rx * Math.sin(p.angle));
+              ctx.ellipse(p.q.x, p.q.y, rx, p.r, p.angle, 0, Math.PI * 2);
+            }
+            ctx.fill();
+          },
+          drawFinMarkings(ctx, finUV, grade, creature) {
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = grade(spotCss);
+            ctx.beginPath();
+            for (const [a, b, rad] of finSpots) {
+              const q = finUV(a, b);
+              const pxR = Math.max(1, rad * creature.size);
+              ctx.moveTo(q.x + pxR, q.y);
+              ctx.arc(q.x, q.y, pxR, 0, Math.PI * 2);
+            }
+            ctx.fill();
+          },
+        };
+      },
+    };
+  },
+
+  /**
+   * Pale bars down each flank (striped marlin), seen from above as a row on either side of a dark back,
+   * a little uneven, swept back slightly and thinning toward the tail. They brighten with
+   * `creature.state.lit` (0..1), as a hunting marlin's light up. `tail` (u) paints the caudal fin from
+   * there back in the fin colour; `dorsal` colours the dorsal fin; `bill` paints the snout pale up to `to`
+   * (u), fading into the head.
+   */
+  stripes(opts: {
+    base: RGB;
+    fin: RGB;
+    band: RGB;
+    dorsal?: RGB;
+    count?: number;
+    span?: readonly [number, number];
+    tail?: number;
+    bill?: { color: RGB; to: number };
+  }): SurfacePattern {
+    return {
+      create(): PatternInstance {
+        const light = rand(0.94, 1.06);
+        const count = opts.count ?? 14;
+        const [from, to] = opts.span ?? [0.26, 0.82];
+        // Each bar: [side, along (u), width in u, how far its outer end sweeps back]
+        const bars = [-1, 1].flatMap((side) =>
+          Array.from({ length: count }, (_, i) => [
+            side,
+            from + ((i + rand(-0.15, 0.15)) / (count - 1)) * (to - from),
+            rand(0.01, 0.015) * (1 - (0.4 * i) / count),
+            rand(0.004, 0.009),
+          ]),
+        );
+        const finColor = tintRgb(opts.fin, light, 1);
+        return {
+          baseColor: tintRgb(opts.base, light, 1),
+          finColor,
+          dorsalColor: opts.dorsal && tintRgb(opts.dorsal, light, 1),
+          drawMarkings(ctx, bodyUV, grade, creature) {
+            const lit = (creature.state.lit as number) || 0;
+            ctx.shadowBlur = 0;
+            if (opts.tail !== undefined) {
+              ctx.fillStyle = grade(finColor);
+              ctx.beginPath();
+              [[opts.tail, -1.5], [1, -1.5], [1, 1.5], [opts.tail, 1.5]].forEach(([u, v], i) => {
+                const p = bodyUV(u, v);
+                i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
+              });
+              ctx.fill();
+            }
+            if (opts.bill) {
+              const { color, to } = opts.bill;
+              const [from, end] = [bodyUV(to - 0.05, 0), bodyUV(to, 0)];
+              const fade = ctx.createLinearGradient(from.x, from.y, end.x, end.y);
+              fade.addColorStop(0, grade(`rgba(${color.join()},1)`));
+              fade.addColorStop(1, grade(`rgba(${color.join()},0)`));
+              ctx.fillStyle = fade;
+              ctx.beginPath();
+              [[0, -1.5], [to, -1.5], [to, 1.5], [0, 1.5]].forEach(([u, v], i) => {
+                const p = bodyUV(u, v);
+                i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y);
+              });
+              ctx.fill();
+            }
+            ctx.fillStyle = grade(`rgba(${opts.band.join()},${0.6 + 0.4 * lit})`);
+            ctx.beginPath();
+            for (const [side, u, w, sweep] of bars) {
+              const vs = [0.22, 0.6, 1.1];
+              const pts = [...vs.map((v) => bodyUV(u - w / 2 + sweep * v, side * v)), ...vs.reverse().map((v) => bodyUV(u + w / 2 + sweep * v, side * v))];
+              pts.forEach((p, i) => (i ? ctx.lineTo(p.x, p.y) : ctx.moveTo(p.x, p.y)));
+              ctx.closePath();
+            }
+            ctx.fill();
+          },
+        };
+      },
+    };
+  },
+
   /** Dark dorsal saddle bars + side spots (leopard shark / tiger shark). */
   saddles(opts: { base: RGB; fin: RGB; marking: RGB; count?: number }): SurfacePattern {
     return {
@@ -251,36 +444,76 @@ export const patterns = {
     };
   },
 
-  /** Classic manta ray charcoal-navy back with crisp pale shoulder chevrons. */
-  mantaChevrons(opts: { base: RGB; chevron: RGB; fin?: RGB }): SurfacePattern {
+  /**
+   * Reef manta back: near-black, with soft pale crescents sweeping back from the head's corners toward
+   * the midline, a pale rim to the mouth, white cephalic fins, a grey sheen out toward each
+   * wingtip and pale marks at the tail's root. Each animal's crescents differ a little, as real mantas' do.
+   */
+  reefManta(opts: { base: RGB; fin?: RGB; pale: RGB }): SurfacePattern {
     return {
       create(): PatternInstance {
         const light = rand(0.93, 1.07);
         const baseColor = tintRgb(opts.base, light, 1);
         const finColor = tintRgb(opts.fin ?? opts.base, light * 0.92, 1);
-        const chevCss = `rgba(${opts.chevron[0]},${opts.chevron[1]},${opts.chevron[2]},0.78)`;
+        const pale = (a: number) => `rgba(${opts.pale.join()},${a})`;
+        const [shift, thick, reach] = [rand(-0.02, 0.02), rand(0.8, 1.3), rand(0.9, 1.1)];
+        // Right-side outlines in the body's [u, v] (mirrored for the left), each with its alpha.
+        const edge: [number, number][] = [[0.1, 0.3], [0.17, 0.26], [0.23, 0.2], [0.28, 0.12], [0.3, 0.06]];
+        const marks: { a: number; pts: [number, number][] }[] = [
+          {
+            a: 0.62, // crescent behind the head
+            pts: [...edge.map(([u, v]): [number, number] => [u + shift, v]), ...[...edge].reverse().map(([u, v]): [number, number] => [u + shift - 0.075 * thick, v - 0.02])],
+          },
+          { a: 0.85, pts: [[-0.03, 0.13], [-0.32, 0.13], [-0.32, 0.31], [-0.03, 0.31]] }, // white cephalic fin (clipped to it)
+          { a: 0.55, pts: makeBlob(0.96, 0.06, 0.03, 0.04, 10) }, // tail root
+        ];
+        const rim: [number, number][] = [[0.06, 0], [0.045, 0.09], [0.015, 0.145]];
         return {
           baseColor,
           finColor,
-          accentColor: chevCss,
-          drawMarkings(ctx, bodyUV, grade) {
+          accentColor: pale(0.7),
+          drawMarkings(ctx, bodyUV, grade, c) {
             ctx.shadowBlur = 0;
-            ctx.fillStyle = grade(chevCss);
             for (const side of [1, -1]) {
-              const p0 = bodyUV(0.14, 0.12 * side);
-              const c1 = bodyUV(0.18, 0.36 * side);
-              const p1 = bodyUV(0.32, 0.48 * side);
-              const c2 = bodyUV(0.42, 0.38 * side);
-              const p2 = bodyUV(0.42, 0.2 * side);
-              const c3 = bodyUV(0.3, 0.22 * side);
+              // A grey sheen brightening out toward the wingtip.
+              const [from, to] = [bodyUV(0.42, 0.45 * side), bodyUV(0.5, 0.97 * reach * side)];
+              const sheen = ctx.createLinearGradient(from.x, from.y, to.x, to.y);
+              sheen.addColorStop(0, grade(pale(0)));
+              sheen.addColorStop(0.8, grade(pale(0.26)));
+              sheen.addColorStop(1, grade(pale(0.18)));
+              ctx.fillStyle = sheen;
               ctx.beginPath();
-              ctx.moveTo(p0.x, p0.y);
-              ctx.quadraticCurveTo(c1.x, c1.y, p1.x, p1.y);
-              ctx.quadraticCurveTo(c2.x, c2.y, p2.x, p2.y);
-              ctx.quadraticCurveTo(c3.x, c3.y, p0.x, p0.y);
-              ctx.closePath();
+              for (const [u, v] of [[0.1, 0.4], [0.75, 0.4], [0.75, 1.1], [0.1, 1.1]]) {
+                const q = bodyUV(u, v * side);
+                ctx.lineTo(q.x, q.y);
+              }
               ctx.fill();
             }
+            ctx.shadowBlur = Math.max(2, 0.5 * c.size); // soft edges
+            for (const side of [1, -1]) {
+              for (const m of marks) {
+                ctx.beginPath();
+                m.pts.forEach(([u, v], i) => {
+                  const q = bodyUV(u, v * side);
+                  if (i) ctx.lineTo(q.x, q.y);
+                  else ctx.moveTo(q.x, q.y);
+                });
+                ctx.closePath();
+                ctx.fillStyle = ctx.shadowColor = grade(pale(m.a));
+                ctx.fill();
+              }
+              ctx.beginPath();
+              rim.forEach(([u, v], i) => {
+                const q = bodyUV(u, v * side);
+                if (i) ctx.lineTo(q.x, q.y);
+                else ctx.moveTo(q.x, q.y);
+              });
+              ctx.strokeStyle = ctx.shadowColor = grade(pale(0.5));
+              ctx.lineWidth = Math.max(1, 0.12 * c.size);
+              ctx.lineCap = 'round';
+              ctx.stroke();
+            }
+            ctx.shadowBlur = 0;
           },
         };
       },
@@ -302,25 +535,23 @@ export const patterns = {
         const ridgeCss = opts.ridge ? `rgba(${opts.ridge[0]},${opts.ridge[1]},${opts.ridge[2]},0.45)` : undefined;
         const whiteCss = 'rgba(238,242,244,0.88)';
         const saddleCss = 'rgba(165,176,184,0.52)';
+        // Shaped once per animal (blob outlines are random): iconic white oval eye patches behind the
+        // rostrum + pale grey dorsal saddle for orcas, else a subtle sunlit highlight along the broad back.
+        const patches: Patch[] = opts.orcaPatches
+          ? [
+              { color: whiteCss, pts: makeBlob(0.15, 0.62, 0.055, 0.22, 14) },
+              { color: whiteCss, pts: makeBlob(0.15, -0.62, 0.055, 0.22, 14) },
+              { color: saddleCss, pts: makeBlob(0.56, 0, 0.08, 0.56, 16) },
+            ]
+          : ridgeCss
+            ? [{ color: ridgeCss, pts: makeBlob(0.36, 0, 0.26, 0.34, 18) }]
+            : [];
         return {
           baseColor,
           finColor,
           accentColor: ridgeCss,
           drawMarkings(ctx, bodyUV, grade) {
-            ctx.shadowBlur = 0;
-            if (opts.orcaPatches) {
-              // Iconic white oval eye patches behind the rostrum + pale grey dorsal saddle.
-              const patches: Patch[] = [
-                { color: whiteCss, pts: makeBlob(0.15, 0.62, 0.055, 0.22, 14) },
-                { color: whiteCss, pts: makeBlob(0.15, -0.62, 0.055, 0.22, 14) },
-                { color: saddleCss, pts: makeBlob(0.56, 0, 0.08, 0.56, 16) },
-              ];
-              drawPatches(ctx, patches, bodyUV, grade);
-            } else if (ridgeCss) {
-              // Subtle sunlit dorsal highlight along the whale's broad back.
-              const ridge: Patch[] = [{ color: ridgeCss, pts: makeBlob(0.36, 0, 0.26, 0.34, 18) }];
-              drawPatches(ctx, ridge, bodyUV, grade);
-            }
+            drawPatches(ctx, patches, bodyUV, grade);
           },
         };
       },

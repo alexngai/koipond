@@ -1,5 +1,6 @@
-// Winged / mobuliform body rig for manta rays and eagle rays: diamond swept pectoral wings with
-// a chord-wise travelling flap wave (top-down foreshortening + wingtip pitch shading), optional
+// Winged / mobuliform body rig for manta rays and eagle rays: diamond swept pectoral wings that
+// flap, hinged at the body's edge and curling up and down in an arc, tips lagging (seen from above:
+// foreshortened at the top and bottom of each stroke, wider raised, lighter as they rise), optional
 // cephalic horn lobes, and a passive trailing whip tail.
 import { add, mul, norm, ortho, parseRgba, sub } from '../math.ts';
 import { PACE } from '../behaviors.ts';
@@ -16,12 +17,19 @@ export interface WingedRigOptions {
   tailSegments?: number;
   /** Tail segment length in multiples of `creature.size`. */
   tailStep?: number;
+  /** Tail thickness in multiples of `creature.size` (default 0.22). */
+  tailWidth?: number;
   /** Manta ray cephalic horn lobes flanking the wide mouth. */
   cephalicLobes?: boolean;
-  /** Wing flap foreshortening amplitude (0..0.28). */
+  /** How far the wingtips foreshorten at the top and bottom of a stroke (0..0.28): the flap's height. */
   flapDepth?: number;
   /** Chord-wise phase lag across the wing (radians). */
   chordWave?: number;
+  /**
+   * Right half of the disc's outline as [u, v] points (u: 0 snout .. 1 tail base, v: 0 midline .. 1
+   * wingtip), from the snout round the wingtip to the tail base. Default: manta (with cephalicLobes) or eagle ray.
+   */
+  outline?: readonly (readonly [number, number])[];
 }
 
 export function wingedRig(opts: WingedRigOptions): BodyRig {
@@ -29,6 +37,38 @@ export function wingedRig(opts: WingedRigOptions): BodyRig {
   const tailStep = opts.tailStep ?? 0.95;
   const flapDepth = opts.flapDepth ?? 0.16;
   const chordWave = opts.chordWave ?? 2.3;
+  const rightLead: readonly (readonly [number, number])[] = opts.outline ?? (opts.cephalicLobes
+    ? [
+        [0.08, 0.0],
+        [0.08, 0.11],
+        [-0.08, 0.16], // right cephalic horn tip
+        [-0.06, 0.21],
+        [0.06, 0.22],
+        [0.16, 0.52],
+        [0.34, 0.88],
+        [0.44, 1.0], // right wingtip
+        [0.54, 0.88],
+        [0.7, 0.54],
+        [0.84, 0.24],
+        [0.98, 0.12], // pelvic fin flare
+        [1.04, 0.04],
+        [0.96, 0.0],
+      ]
+    : [
+        [-0.06, 0.0], // pointed eagle-ray snout
+        [0.08, 0.16],
+        [0.2, 0.52],
+        [0.38, 0.9],
+        [0.48, 1.0],
+        [0.58, 0.86],
+        [0.74, 0.5],
+        [0.88, 0.2],
+        [0.98, 0.0],
+      ]);
+  const tipU = rightLead.reduce((tip, p) => (p[1] > tip[1] ? p : tip))[0];
+  const hinge = 0.24; // the wing flaps from here out; the head and body stay put
+  const bend = Math.sqrt(6 * flapDepth); // tip angle (rad) at the top of a stroke, for that foreshortening
+  const rise = (1 - hinge) * (1 - Math.cos(bend)) / bend; // the tip's height then, in half-spans
 
   return {
     kind: 'winged',
@@ -78,17 +118,23 @@ export function wingedRig(opts: WingedRigOptions): BodyRig {
       const r = ortho(f); // right
       const beat = c.sway;
 
+      // A station `a` (0 midline .. 1 tip) of the wing at chord `u`, mid-flap: [reach out, height], in
+      // half-spans. Out from the hinge the wing curls in an arc, bending more toward the tip, which lags.
+      const flex = (u: number, a: number): [number, number] => {
+        if (a <= hinge) return [a, 0];
+        const s = (a - hinge) / (1 - hinge);
+        const k = bend * Math.sin(beat - chordWave * u - s);
+        const [x, h] = Math.abs(k) < 1e-4 ? [s, 0.5 * k * s * s] : [Math.sin(k * s) / k, (1 - Math.cos(k * s)) / k];
+        return [hinge + (1 - hinge) * x, (1 - hinge) * h];
+      };
       const at = (u: number, v: number): Vec2 => {
         // u: 0 snout -> 1 tail base; v: -1 left tip .. +1 right tip
         const along = (0.45 - u) * opts.chord * S;
-        const absV = Math.abs(v);
-        const ph = beat - chordWave * u - 1.15 * absV;
-        const reach = 1 - flapDepth * (0.5 - 0.5 * Math.cos(ph));
-        const sweepBack = -0.14 * opts.chord * S * Math.sin(ph) * absV * absV;
-        const across = v * opts.wingspan * S * reach;
+        const [reach, h] = flex(u, Math.abs(v));
+        const across = Math.sign(v) * reach * (1 + 0.3 * h) * opts.wingspan * S; // raised, nearer the eye
         const pt = {
-          x: center.x + f.x * (along + sweepBack) + r.x * across,
-          y: center.y + f.y * (along + sweepBack) + r.y * across,
+          x: center.x + f.x * along + r.x * across,
+          y: center.y + f.y * along + r.y * across,
         };
         return lift ? lift(pt) : pt;
       };
@@ -102,40 +148,12 @@ export function wingedRig(opts: WingedRigOptions): BodyRig {
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
         ctx.strokeStyle = dc.color(c.pattern.finColor);
-        ctx.lineWidth = Math.max(1.2, 0.22 * S);
+        ctx.lineWidth = Math.max(1, (opts.tailWidth ?? 0.22) * S);
         ctx.stroke();
       }
 
       // 2. Swept diamond pectoral disc outline (smooth curved leading & trailing edges).
       const buildWingPath = () => {
-        const rightLead: [number, number][] = opts.cephalicLobes
-          ? [
-              [0.08, 0.0],
-              [0.08, 0.11],
-              [-0.08, 0.16], // right cephalic horn tip
-              [-0.06, 0.21],
-              [0.06, 0.22],
-              [0.16, 0.52],
-              [0.34, 0.88],
-              [0.44, 1.0], // right wingtip
-              [0.54, 0.88],
-              [0.7, 0.54],
-              [0.84, 0.24],
-              [0.98, 0.12], // pelvic fin flare
-              [1.04, 0.04],
-              [0.96, 0.0],
-            ]
-          : [
-              [-0.06, 0.0], // pointed eagle-ray snout
-              [0.08, 0.16],
-              [0.2, 0.52],
-              [0.38, 0.9],
-              [0.48, 1.0],
-              [0.58, 0.86],
-              [0.74, 0.5],
-              [0.88, 0.2],
-              [0.98, 0.0],
-            ];
         const leftSide: [number, number][] = rightLead
           .slice(1, -1)
           .reverse()
@@ -165,23 +183,23 @@ export function wingedRig(opts: WingedRigOptions): BodyRig {
         ctx.clip();
         ctx.shadowBlur = 0;
 
-        // Subtle flat-vector wingtip pitch shading: brightens slightly on upstroke, deepens on downstroke.
-        const pitch = Math.sin(beat - 1.3);
-        const [br, bg, bb] = parseRgba(baseCol);
-        const shift = pitch > 0 ? 18 * pitch : 14 * pitch;
-        const tipCol = `rgba(${Math.min(255, Math.max(0, Math.round(br + shift)))},${Math.min(255, Math.max(0, Math.round(bg + shift)))},${Math.min(255, Math.max(0, Math.round(bb + shift)))},0.45)`;
-        ctx.fillStyle = tipCol;
-        for (const side of [1, -1]) {
-          const poly = [at(0.2, 0.52 * side), at(0.44, 1.02 * side), at(0.68, 0.52 * side)];
-          ctx.beginPath();
-          poly.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
-          ctx.closePath();
-          ctx.fill();
-        }
-
         // Clipped surface markings (manta shoulder chevrons or eagle ray spots).
         if (c.pattern.drawMarkings) {
           c.pattern.drawMarkings(ctx, at, dc.color, c);
+        }
+
+        // The wings catch more light as they rise toward the surface and fall into shade as they drop.
+        const up = flex(tipU, 1)[1] / rise; // -1 bottom of the stroke .. 1 top
+        const [br, bg, bb] = parseRgba(baseCol);
+        const tone = (ch: number) => Math.round(up > 0 ? ch + (255 - ch) * 0.4 * up : ch * (1 + 0.55 * up));
+        for (const side of [1, -1]) {
+          const [from, to] = [at(tipU, hinge * side), at(tipU, side)];
+          const shade = ctx.createLinearGradient(from.x, from.y, to.x, to.y);
+          shade.addColorStop(0, `rgba(${br},${bg},${bb},0)`);
+          shade.addColorStop(1, `rgba(${tone(br)},${tone(bg)},${tone(bb)},${0.75 * Math.abs(up)})`);
+          ctx.fillStyle = shade;
+          const R = (opts.wingspan + opts.chord) * S; // the clip keeps it on the disc; before the hinge it's clear
+          ctx.fillRect(center.x - R, center.y - R, 2 * R, 2 * R);
         }
 
         // Subtle central spine ridge sliver.
