@@ -1,7 +1,7 @@
 // Composable multi-layer runtime: owns the shared O(1) 9-canvas stack, manages active + outgoing
 // biome crossfades with clean GPU disposal, runs the parameterized glints pass, and exposes a
 // per-instance FaunaBridge (zero global state).
-import { CELL, createGLContext, createGlintsRenderer, type GLContext, type GlintPassInput } from './gl';
+import { CELL, createGLContext, createGlintsRenderer, drawSurfaceLayers, type GLContext, type GlintPassInput } from './gl';
 import type { Disturbance, Time, Vec2, WaterWorld } from './world';
 import { createDefaultWaterBiome } from '../biomes/defaultWater';
 import type { BiomeCreateContext, BiomeInstance, BiomeSpec, GooPipeline, RenderSlots, Shared2DSlot } from '../biomes/types';
@@ -35,6 +35,7 @@ type LiveEntry = {
   instance: BiomeInstance;
   weight: number;
   key: number;
+  swell: NonNullable<BiomeInstance['swell']>; // for the surface layers
 };
 
 export interface RuntimeOptions {
@@ -188,7 +189,9 @@ export function startRuntime(opts: RuntimeOptions) {
   const mountBiome = (spec: BiomeSpec, initialWeight: number): LiveEntry => {
     const instance = spec.create ? spec.create(createCtx, spec) : createDefaultWaterBiome(createCtx, spec);
     instance.resize(slots);
-    const entry: LiveEntry = { spec, instance, weight: initialWeight, key: nextKey++ };
+    const a = Math.random() * Math.PI * 2;
+    const swell = instance.swell ?? { dir: [Math.cos(a), Math.sin(a)] as const, seed: [Math.random() * 100, Math.random() * 100] as const };
+    const entry: LiveEntry = { spec, instance, weight: initialWeight, key: nextKey++, swell };
     live.push(entry);
     return entry;
   };
@@ -276,7 +279,9 @@ export function startRuntime(opts: RuntimeOptions) {
       const gp = entry.instance.glintPass(entry.weight);
       if (gp) glintPasses.push(gp);
     }
-    if (glintsRenderer && quality.now.glints && glintPasses.length) {
+    // The fauna catch the caustics only at the higher quality levels; flora that ask for them always do.
+    const floraGlints = live.some((e) => e.weight >= 0.003 && e.spec.optics.floraCaustics !== false && e.spec.flora.length > 0);
+    if (glintsRenderer && glintPasses.length && (quality.now.glints || floraGlints)) {
       const cw = Math.max(1, Math.ceil((stage.w * stage.zoom) / 2));
       const ch = Math.max(1, Math.ceil((stage.h * stage.zoom) / 2));
       glintsImg = glintsRenderer.draw(cw, ch, (CELL * stage.zoom) / 2, t, day, glintPasses);
@@ -288,6 +293,9 @@ export function startRuntime(opts: RuntimeOptions) {
       if (entry.weight < 0.003) continue;
       entry.instance.draw(slots, t, dt, entry.weight, day);
     }
+    // The composable surface layers (sky sheen, sun glints, bubbles), over any biome that turns them on.
+    drawSurfaceLayers(surfaceGL, CELL * surfaceScale, t, day,
+      live.map((e) => ({ weight: e.weight, optics: e.spec.optics, ...e.swell, surf: e.instance.glintPass(e.weight)?.surf })));
 
     if (used.goo && gooAllocated) gooPipe?.draw();
     for (const slot of ['understory', 'canopy', 'particles', 'sky'] as const) {
@@ -373,7 +381,7 @@ export function startRuntime(opts: RuntimeOptions) {
       return day;
     },
     get glints() {
-      return glintsImg;
+      return quality.now.glints ? glintsImg : undefined;
     },
     get generation() {
       return generation;

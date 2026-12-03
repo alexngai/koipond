@@ -1,6 +1,9 @@
 // Shared WebGL helpers, program caching, surf texture upload, and parameterized glints renderer.
 import PRELUDE from '../water/prelude.glsl?raw';
 import GLINTS from './glints.glsl?raw';
+import SWELL from './swell.glsl?raw';
+import SURFDEPTH from './surfdepth.glsl?raw';
+import SURFACE from './surface.glsl?raw';
 import { packSurf, worldH, type SurfGrid, type Swell } from '../water/surf';
 import type { DepthStop, WaterOptics } from './world';
 
@@ -168,8 +171,7 @@ export const WATER_SHADER_UNIFORMS = [
   'u_rayDay',
   'u_rayNight',
   'u_sheenParams',
-  'u_sheenDay',
-  'u_sheenNight',
+  'u_motes',
   'u_tallest',
   'u_benthos',
   'u_benthosBump',
@@ -216,8 +218,92 @@ export function setOpticsUniforms(
 
   const sh = optics.surfaceSheen;
   gl.uniform4f(u.u_sheenParams, sh?.strength ?? 0, sh?.glint ?? 0, sh?.scale ?? 0.48, sh?.speed ?? 0.32);
-  gl.uniform3f(u.u_sheenDay, ...(sh?.dayColor ?? [0.84, 0.95, 1.0]));
-  gl.uniform3f(u.u_sheenNight, ...(sh?.nightColor ?? [0.42, 0.58, 0.78]));
+  gl.uniform1f(u.u_motes, optics.motes ?? 0);
+}
+
+const SURFACE_UNIFORMS = [
+  'u_time',
+  'u_cell',
+  'u_layer',
+  'u_day',
+  'u_weight',
+  'u_res',
+  'u_dir',
+  'u_seed',
+  'u_sheenParams',
+  'u_sheenDay',
+  'u_sheenNight',
+  'u_bubbles',
+  'u_foam',
+  'u_shore',
+  'u_surfTex',
+  'u_surfGrid',
+  'u_surfSize',
+  'u_surfFrame',
+] as const;
+
+/** One live biome's part in the surface pass: its crossfade weight, optics, swell heading & seed, and its surf grid (to keep off its land). */
+export interface SurfacePassInput {
+  weight: number;
+  optics: WaterOptics;
+  dir: readonly [number, number];
+  seed: readonly [number, number];
+  surf?: GlintPassInput['surf'];
+}
+
+const SURF_UNIT = 5; // the surface pass's surf grid texture (biomes bind 2-4, 6, 7)
+const surfGrids = new WeakMap<WebGLRenderingContext, { tex: WebGLTexture; grid: SurfGrid | null }>();
+
+/** Whether optics turn on any of surface.glsl's layers (sky sheen, sun glints, foam web, bubbles). */
+export const hasSurfaceLayers = (o: WaterOptics) =>
+  Math.max(o.surfaceSheen?.strength ?? 0, o.surfaceSheen?.glint ?? 0, o.foam ?? 0, o.bubbles ?? 0) > 0.001;
+
+/**
+ * surface.glsl's composable layers (sky sheen, sun glints, foam web, bubbles), drawn over whatever the live biomes
+ * drew on the surface canvas, for each biome whose optics turn any on: so any scene can have any of them.
+ */
+export function drawSurfaceLayers(glCtx: GLContext, cellPx: number, t: number, day: number, passes: readonly SurfacePassInput[]) {
+  if (!passes.some((p) => p.weight >= 0.003 && hasSurfaceLayers(p.optics))) return;
+  const { gl, canvas } = glCtx;
+  const prog = cachedProgram(gl, PRELUDE + SWELL + SURFDEPTH + SURFACE, SURFACE_UNIFORMS);
+  if (!prog) return;
+  const u = prog.u;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.useProgram(prog.prog);
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // over the biome's own surface (premultiplied)
+  gl.uniform1f(u.u_time, t);
+  gl.uniform1f(u.u_day, day);
+  gl.uniform1f(u.u_layer, 1);
+  gl.uniform1f(u.u_cell, cellPx);
+  gl.uniform2f(u.u_res, canvas.width, canvas.height);
+  for (const pass of passes) {
+    if (pass.weight < 0.003 || !hasSurfaceLayers(pass.optics)) continue;
+    const sh = pass.optics.surfaceSheen;
+    gl.uniform1f(u.u_weight, pass.weight);
+    gl.uniform2f(u.u_dir, pass.dir[0], pass.dir[1]);
+    gl.uniform2f(u.u_seed, pass.seed[0], pass.seed[1]);
+    gl.uniform4f(u.u_sheenParams, sh?.strength ?? 0, sh?.glint ?? 0, sh?.scale ?? 0.48, sh?.speed ?? 0.32);
+    gl.uniform3f(u.u_sheenDay, ...(sh?.dayColor ?? [0.84, 0.95, 1.0]));
+    gl.uniform3f(u.u_sheenNight, ...(sh?.nightColor ?? [0.42, 0.58, 0.78]));
+    gl.uniform1f(u.u_bubbles, pass.optics.bubbles ?? 0);
+    gl.uniform1f(u.u_foam, pass.optics.foam ?? 0);
+    gl.uniform1f(u.u_shore, pass.surf ? 1 : 0);
+    if (pass.surf) {
+      let cached = surfGrids.get(gl);
+      if (!cached) surfGrids.set(gl, (cached = { tex: gl.createTexture()!, grid: null }));
+      if (cached.grid !== pass.surf.grid) {
+        cached.grid = pass.surf.grid;
+        uploadSurfTexture(gl, cached.tex, SURF_UNIT, cached.grid, glCtx.half, glCtx.halfLinear);
+      }
+      gl.activeTexture(gl.TEXTURE0 + SURF_UNIT);
+      gl.bindTexture(gl.TEXTURE_2D, cached.tex);
+      gl.activeTexture(gl.TEXTURE0);
+      setSurfUniforms(gl, u, pass.surf.grid, pass.surf.swell, SURF_UNIT);
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+  gl.blendFunc(gl.ONE, gl.ONE);
 }
 
 const GLINT_UNIFORMS = [
@@ -262,7 +348,7 @@ export function createGlintsRenderer() {
     preserveDrawingBuffer: !('transferToImageBitmap' in canvas),
   }) as WebGLRenderingContext | null;
   if (!gl) return null;
-  const prog = buildProgram(gl, PRELUDE + GLINTS, GLINT_UNIFORMS);
+  const prog = buildProgram(gl, PRELUDE + SURFDEPTH + GLINTS, GLINT_UNIFORMS);
   if (!prog) return null;
   initFullscreenTriangle(gl);
   gl.enable(gl.BLEND);

@@ -117,6 +117,14 @@ export interface WaterOptics {
   lightRays?: LightRaySpec;
   /** Optional surface sky-sheen bands & subtle specular glints drawn over fauna (usable on any biome!). */
   surfaceSheen?: SurfaceSheenSpec;
+  /** Optional beach-style bubble dots round the highest peaks of the surfaceSheen swell (its scale & speed), drawn over fauna (0..1, default 0). */
+  bubbles?: number;
+  /** Optional web of foam lace on the surfaceSheen swell, thickest just behind its crests, drawn over fauna (0..1, default 0). */
+  foam?: number;
+  /** Optional marine snow: specks hanging at three depths under the surface, parallaxing and swaying under the swell, drawn under fauna (0..1, default 0; water.glsl biomes only). */
+  motes?: number;
+  /** Caustic glints rippling over submerged kelp & seagrass (default true). Unlike the fauna's, kept at every quality level. */
+  floraCaustics?: boolean;
   /** Fauna color grading by day and night ({ vivid, light }). */
   faunaLook?: {
     day: { vivid: number; light: number; glintAlpha: number };

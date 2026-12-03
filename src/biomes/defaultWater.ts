@@ -2,6 +2,7 @@
 // automatic baked benthos albedo + heightmap draping, dynamic flora stepping/rendering, and
 // merged benthos + flora habitats.
 import PRELUDE from '../water/prelude.glsl?raw';
+import SWELL from '../engine/swell.glsl?raw';
 import WATER from '../engine/water.glsl?raw';
 import {
   CELL,
@@ -35,12 +36,9 @@ export function createDefaultWaterBiome(ctx: BiomeCreateContext, spec: BiomeSpec
   ]
     .filter(Boolean)
     .join('\n');
-  const hasSurfaceSheen =
-    (spec.optics.surfaceSheen?.strength ?? 0) > 0.001 || (spec.optics.surfaceSheen?.glint ?? 0) > 0.001;
-  const frag = PRELUDE + '\n' + defines + '\n' + WATER;
+  const frag = PRELUDE + '\n' + defines + '\n' + SWELL + WATER;
   const floorGl = ctx.slots.floor.gl;
-  const floorProg = cachedProgram(floorGl, frag, WATER_SHADER_UNIFORMS);
-  const surfProg = hasSurfaceSheen ? cachedProgram(ctx.slots.surface.gl, frag, WATER_SHADER_UNIFORMS) : null;
+  const floorProg = cachedProgram(floorGl, frag, WATER_SHADER_UNIFORMS); // the floor only: the runtime draws the surface layers
 
   const benthosTex: Target | null = hasBenthos ? createTarget(floorGl) : null;
   const bumpTex: Target | null = hasBenthos ? createTarget(floorGl) : null;
@@ -148,11 +146,11 @@ export function createDefaultWaterBiome(ctx: BiomeCreateContext, spec: BiomeSpec
   return {
     id: spec.id,
     world,
+    swell: { dir, seed },
     resize,
     draw(slots: RenderSlots, t: number, dt: number, weight: number, day: number) {
       if (weight < 0.003) return;
       drawLayer(slots.floor, floorProg, 0, slots.floorScale, t, weight, day);
-      if (surfProg) drawLayer(slots.surface, surfProg, 1, slots.surfaceScale, t, weight, day);
       for (const fl of floraInstances) {
         fl.step(dt, t, world);
         fl.draw(slots, t, weight, day, world);
