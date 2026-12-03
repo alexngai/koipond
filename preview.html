@@ -32,11 +32,9 @@
         max-height: calc(100vh - 32px);
         overflow-y: auto;
         border-radius: 14px;
-        background: rgba(8, 20, 24, 0.74);
-        border: 1px solid rgba(190, 232, 224, 0.18);
-        backdrop-filter: blur(14px);
-        -webkit-backdrop-filter: blur(14px);
-        box-shadow: 0 12px 34px rgba(0, 0, 0, 0.38);
+        background: rgba(7, 20, 24, 0.88);
+        border: 1px solid rgba(190, 232, 224, 0.22);
+        box-shadow: 0 12px 34px rgba(0, 0, 0, 0.42);
         font-size: 12px;
         user-select: none;
       }
@@ -232,19 +230,19 @@
               <span class="val" id="val-tension">0.22</span>
             </div>
             <div class="slider-row">
-              <label for="sl-reach">Reach</label>
-              <input id="sl-reach" type="range" min="65" max="240" step="5" value="135" />
-              <span class="val" id="val-reach">135px</span>
+              <label for="sl-reach">Stalk Length</label>
+              <input id="sl-reach" type="range" min="110" max="560" step="10" value="310" />
+              <span class="val" id="val-reach">310px</span>
             </div>
             <div class="slider-row">
               <label for="sl-strands">Strands</label>
-              <input id="sl-strands" type="range" min="5" max="20" step="1" value="13" />
-              <span class="val" id="val-strands">13</span>
+              <input id="sl-strands" type="range" min="5" max="20" step="1" value="9" />
+              <span class="val" id="val-strands">9</span>
             </div>
             <div class="slider-row">
               <label for="sl-submerged">Submerged</label>
-              <input id="sl-submerged" type="range" min="0" max="0.65" step="0.05" value="0.38" />
-              <span class="val" id="val-submerged">38%</span>
+              <input id="sl-submerged" type="range" min="0" max="0.65" step="0.05" value="0.36" />
+              <span class="val" id="val-submerged">36%</span>
             </div>
             <div class="slider-row">
               <label for="sl-hue">Kelp Hue</label>
@@ -280,6 +278,11 @@
             <label for="sl-glints">Glints</label>
             <input id="sl-glints" type="range" min="0" max="1" step="0.05" value="0.45" />
             <span class="val" id="val-glints">0.45</span>
+          </div>
+          <div class="slider-row">
+            <label for="sl-sheen">Sky Sheen</label>
+            <input id="sl-sheen" type="range" min="0" max="1" step="0.05" value="0" />
+            <span class="val" id="val-sheen">0.00</span>
           </div>
           <div>
             <div class="section-label">Render Quality</div>

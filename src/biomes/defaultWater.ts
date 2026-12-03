@@ -35,9 +35,12 @@ export function createDefaultWaterBiome(ctx: BiomeCreateContext, spec: BiomeSpec
   ]
     .filter(Boolean)
     .join('\n');
+  const hasSurfaceSheen =
+    (spec.optics.surfaceSheen?.strength ?? 0) > 0.001 || (spec.optics.surfaceSheen?.glint ?? 0) > 0.001;
   const frag = PRELUDE + '\n' + defines + '\n' + WATER;
   const floorGl = ctx.slots.floor.gl;
   const floorProg = cachedProgram(floorGl, frag, WATER_SHADER_UNIFORMS);
+  const surfProg = hasSurfaceSheen ? cachedProgram(ctx.slots.surface.gl, frag, WATER_SHADER_UNIFORMS) : null;
 
   const benthosTex: Target | null = hasBenthos ? createTarget(floorGl) : null;
   const bumpTex: Target | null = hasBenthos ? createTarget(floorGl) : null;
@@ -106,38 +109,50 @@ export function createDefaultWaterBiome(ctx: BiomeCreateContext, spec: BiomeSpec
     refreshHabitats();
   };
 
+  const drawLayer = (
+    glCtx: RenderSlots['floor'],
+    prog: typeof floorProg,
+    layer: 0 | 1,
+    scale: number,
+    t: number,
+    weight: number,
+    day: number,
+  ) => {
+    if (!prog) return;
+    const { gl, canvas } = glCtx;
+    gl.useProgram(prog.prog);
+    const u = prog.u;
+    gl.uniform1f(u.u_time, t);
+    gl.uniform1f(u.u_day, day);
+    gl.uniform1f(u.u_weight, weight);
+    gl.uniform1f(u.u_layer, layer);
+    gl.uniform1f(u.u_cell, CELL * scale);
+    gl.uniform2f(u.u_res, canvas.width, canvas.height);
+    gl.uniform2f(u.u_dir, dir[0], dir[1]);
+    gl.uniform2f(u.u_seed, seed[0], seed[1]);
+    gl.uniform1f(u.u_tallest, BENTHOS_MAX_LIFT);
+    setOpticsUniforms(gl, u, spec.optics, spec.rampTransitions);
+    if (layer === 0 && benthosTex && bumpTex && area[0] > 0) {
+      gl.activeTexture(gl.TEXTURE2);
+      gl.bindTexture(gl.TEXTURE_2D, benthosTex.tex);
+      gl.uniform1i(u.u_benthos, 2);
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, bumpTex.tex);
+      gl.uniform1i(u.u_benthosBump, 6);
+      gl.uniform2f(u.u_bedView, area[0] / CELL, area[1] / CELL);
+      gl.activeTexture(gl.TEXTURE0);
+    }
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  };
+
   return {
     id: spec.id,
     world,
     resize,
     draw(slots: RenderSlots, t: number, dt: number, weight: number, day: number) {
       if (weight < 0.003) return;
-      if (floorProg) {
-        const { gl, canvas } = slots.floor;
-        gl.useProgram(floorProg.prog);
-        const u = floorProg.u;
-        gl.uniform1f(u.u_time, t);
-        gl.uniform1f(u.u_day, day);
-        gl.uniform1f(u.u_weight, weight);
-        gl.uniform1f(u.u_layer, 0);
-        gl.uniform1f(u.u_cell, CELL * slots.floorScale);
-        gl.uniform2f(u.u_res, canvas.width, canvas.height);
-        gl.uniform2f(u.u_dir, dir[0], dir[1]);
-        gl.uniform2f(u.u_seed, seed[0], seed[1]);
-        gl.uniform1f(u.u_tallest, BENTHOS_MAX_LIFT);
-        setOpticsUniforms(gl, u, spec.optics, spec.rampTransitions);
-        if (benthosTex && bumpTex && area[0] > 0) {
-          gl.activeTexture(gl.TEXTURE2);
-          gl.bindTexture(gl.TEXTURE_2D, benthosTex.tex);
-          gl.uniform1i(u.u_benthos, 2);
-          gl.activeTexture(gl.TEXTURE6);
-          gl.bindTexture(gl.TEXTURE_2D, bumpTex.tex);
-          gl.uniform1i(u.u_benthosBump, 6);
-          gl.uniform2f(u.u_bedView, area[0] / CELL, area[1] / CELL);
-          gl.activeTexture(gl.TEXTURE0);
-        }
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-      }
+      drawLayer(slots.floor, floorProg, 0, slots.floorScale, t, weight, day);
+      if (surfProg) drawLayer(slots.surface, surfProg, 1, slots.surfaceScale, t, weight, day);
       for (const fl of floraInstances) {
         fl.step(dt, t, world);
         fl.draw(slots, t, weight, day, world);

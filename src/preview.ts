@@ -50,6 +50,7 @@ interface StudioState {
   schoolSize: number;
   palette: PaletteKey;
   glints: number;
+  sheen: number;
   quality: number | null;
   showFauna: boolean;
 }
@@ -65,6 +66,7 @@ interface PresetConfig {
   fauna: FaunaKey[];
   schoolSize: number;
   glints: number;
+  sheen: number;
 }
 
 const PRESETS: readonly PresetConfig[] = [
@@ -79,6 +81,7 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['garibaldi', 'reefFish', 'leopardShark', 'humpbackWhale'],
     schoolSize: 35,
     glints: 0.45,
+    sheen: 0,
   },
   {
     key: 'mixed-reef',
@@ -91,6 +94,7 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['damsel', 'reefFish', 'reefShark', 'mantaRay', 'humpbackWhale'],
     schoolSize: 45,
     glints: 0.5,
+    sheen: 0,
   },
   {
     key: 'pelagic',
@@ -102,7 +106,8 @@ const PRESETS: readonly PresetConfig[] = [
     flora: [],
     fauna: ['reefFish', 'mantaRay', 'eagleRay', 'whaleShark', 'humpbackWhale', 'orca'],
     schoolSize: 30,
-    glints: 0.42,
+    glints: 0.62,
+    sheen: 0.72,
   },
   {
     key: 'reef',
@@ -115,6 +120,7 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['damsel', 'reefFish', 'reefShark'],
     schoolSize: 45,
     glints: 0.5,
+    sheen: 0,
   },
   {
     key: 'pond',
@@ -127,6 +133,7 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['koi'],
     schoolSize: 0,
     glints: 0.25,
+    sheen: 0,
   },
   {
     key: 'stream',
@@ -139,6 +146,7 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['salmon'],
     schoolSize: 0,
     glints: 0.4,
+    sheen: 0,
   },
   {
     key: 'beach',
@@ -151,6 +159,7 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['reefFish', 'reefShark'],
     schoolSize: 25,
     glints: 0.5,
+    sheen: 0,
   },
 ];
 
@@ -350,13 +359,14 @@ const state: StudioState = {
   flora: new Set(initialPreset.flora),
   fauna: new Set(initialPreset.fauna),
   kelpTension: 0.22,
-  kelpReach: 135,
-  kelpStrands: 13,
-  kelpSubmerged: 0.38,
+  kelpReach: 310,
+  kelpStrands: 9,
+  kelpSubmerged: 0.36,
   kelpHue: 46,
   schoolSize: initialPreset.schoolSize,
   palette: 'default',
   glints: initialPreset.glints,
+  sheen: initialPreset.sheen,
   quality: null,
   showFauna: true,
 };
@@ -378,11 +388,13 @@ function buildActiveBiome(): BiomeSpec {
   if (state.flora.has('seagrass')) fList.push(flora.seagrass({ density: 0.9 }));
   if (state.flora.has('kelp')) {
     const anchorOn = state.benthos.has('rock') ? 'outcrop' : state.preset === 'stream' ? 'lee' : 'outcrop';
+    const stalkLength = +(state.kelpReach / 310).toFixed(2);
     fList.push(
       flora.kelpForest({
         anchorOn,
         stalksPerCluster: [Math.max(4, state.kelpStrands - 3), state.kelpStrands + 3],
-        reach: [Math.round(state.kelpReach * 0.7), Math.round(state.kelpReach * 1.28)],
+        reach: [230, 395],
+        stalkLength,
         tension: state.kelpTension,
         submergedRatio: state.kelpSubmerged,
         hue: state.kelpHue,
@@ -402,6 +414,7 @@ function buildActiveBiome(): BiomeSpec {
     optics: {
       ...(pal?.optics ?? {}),
       caustics: { glintStrength: state.glints },
+      surfaceSheen: { strength: state.sheen, glint: +(state.sheen * 1.04).toFixed(2) },
     },
   });
 }
@@ -433,8 +446,9 @@ function generateSnippet(): string {
   const fLines: string[] = [];
   if (state.flora.has('seagrass')) fLines.push('    flora.seagrass({ density: 0.9 }),');
   if (state.flora.has('kelp')) {
+    const stalkLength = +(state.kelpReach / 310).toFixed(2);
     fLines.push(
-      `    flora.kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [${Math.max(4, state.kelpStrands - 3)}, ${state.kelpStrands + 3}], reach: [${Math.round(state.kelpReach * 0.7)}, ${Math.round(state.kelpReach * 1.28)}], tension: ${state.kelpTension.toFixed(2)}, submergedRatio: ${state.kelpSubmerged.toFixed(2)}, hue: ${state.kelpHue} }),`,
+      `    flora.kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [${Math.max(4, state.kelpStrands - 3)}, ${state.kelpStrands + 3}], reach: [230, 395], stalkLength: ${stalkLength}, tension: ${state.kelpTension.toFixed(2)}, submergedRatio: ${state.kelpSubmerged.toFixed(2)}, hue: ${state.kelpHue} }),`,
     );
   }
   if (state.flora.has('lilies')) fLines.push('    flora.lilies(),');
@@ -444,7 +458,11 @@ function generateSnippet(): string {
   if (preset.supportsBenthos) parts.push(`  benthos: [\n${bLines.join('\n')}\n  ],`);
   parts.push(`  flora: [\n${fLines.join('\n')}\n  ],`);
   parts.push(`  fauna: [\n${faLines.join('\n')}\n  ],`);
-  parts.push(`  optics: { caustics: { glintStrength: ${state.glints.toFixed(2)} } },`);
+  const sheenOpt =
+    state.sheen > 0
+      ? `, surfaceSheen: { strength: ${state.sheen.toFixed(2)}, glint: ${(state.sheen * 1.04).toFixed(2)} }`
+      : '';
+  parts.push(`  optics: { caustics: { glintStrength: ${state.glints.toFixed(2)} }${sheenOpt} },`);
 
   return `import { createPond, biomes, benthos, flora, species } from 'koipond-sim';\n\nconst customBiome = ${preset.baseName}.extend({\n${parts.join('\n')}\n});\n\ncreatePond({ biome: customBiome, time: '${state.time}' });\n`;
 }
@@ -474,6 +492,7 @@ const slSubmerged = document.getElementById('sl-submerged') as HTMLInputElement;
 const slHue = document.getElementById('sl-hue') as HTMLInputElement;
 const slSchool = document.getElementById('sl-school') as HTMLInputElement;
 const slGlints = document.getElementById('sl-glints') as HTMLInputElement;
+const slSheen = document.getElementById('sl-sheen') as HTMLInputElement;
 
 const valTension = document.getElementById('val-tension')!;
 const valReach = document.getElementById('val-reach')!;
@@ -482,6 +501,7 @@ const valSubmerged = document.getElementById('val-submerged')!;
 const valHue = document.getElementById('val-hue')!;
 const valSchool = document.getElementById('val-school')!;
 const valGlints = document.getElementById('val-glints')!;
+const valSheen = document.getElementById('val-sheen')!;
 
 function syncSliders() {
   slTension.value = String(state.kelpTension);
@@ -498,6 +518,8 @@ function syncSliders() {
   valSchool.textContent = String(state.schoolSize);
   slGlints.value = String(state.glints);
   valGlints.textContent = state.glints.toFixed(2);
+  slSheen.value = String(state.sheen);
+  valSheen.textContent = state.sheen.toFixed(2);
   btnTime.textContent = state.time === 'day' ? 'Night' : 'Day';
   btnFish.textContent = state.showFauna ? 'Fauna: On' : 'Fauna: Off';
   btnFish.classList.toggle('active', state.showFauna);
@@ -520,6 +542,7 @@ function renderAllPills() {
       state.fauna = new Set(p.fauna);
       state.schoolSize = p.schoolSize;
       state.glints = p.glints;
+      state.sheen = p.sheen;
       state.palette = 'default';
       syncSliders();
       renderAllPills();
@@ -655,6 +678,11 @@ slSchool.addEventListener('input', () => {
 slGlints.addEventListener('input', () => {
   state.glints = parseFloat(slGlints.value);
   valGlints.textContent = state.glints.toFixed(2);
+  applyChanges(120);
+});
+slSheen.addEventListener('input', () => {
+  state.sheen = parseFloat(slSheen.value);
+  valSheen.textContent = state.sheen.toFixed(2);
   applyChanges(120);
 });
 

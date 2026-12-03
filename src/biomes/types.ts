@@ -27,6 +27,8 @@ export interface RenderSlots {
   readonly dpr2d: number;
   readonly floorScale: number;
   readonly surfaceScale: number;
+  /** Half-resolution WebGL caustic glints for compositing onto submerged flora (undefined when quality disables glints). */
+  readonly glints?: ImageBitmap | HTMLCanvasElement;
   /** Signals that a shared canvas was drawn into this frame so it stays visible. */
   markUsed(slot: Shared2DSlot | 'goo'): void;
 }
@@ -76,7 +78,11 @@ export interface BiomeSpecInput {
 
 export interface BiomeOverrides {
   id?: string;
-  optics?: Partial<Omit<WaterOptics, 'caustics'>> & { caustics?: Partial<WaterOptics['caustics']> };
+  optics?: Partial<Omit<WaterOptics, 'caustics' | 'lightRays' | 'surfaceSheen'>> & {
+    caustics?: Partial<WaterOptics['caustics']>;
+    lightRays?: Partial<NonNullable<WaterOptics['lightRays']>>;
+    surfaceSheen?: Partial<NonNullable<WaterOptics['surfaceSheen']>>;
+  };
   depthMode?: 'directional' | 'noise';
   rampTransitions?: BiomeSpecInput['rampTransitions'];
   benthos?: readonly BenthicStamp[];
@@ -98,6 +104,12 @@ export function mergeOptics(base: WaterOptics, patch?: BiomeOverrides['optics'])
     ...base,
     ...patch,
     caustics: patch.caustics ? { ...base.caustics, ...patch.caustics } : base.caustics,
+    lightRays: patch.lightRays
+      ? { strength: base.lightRays?.strength ?? 0, ...base.lightRays, ...patch.lightRays }
+      : base.lightRays,
+    surfaceSheen: patch.surfaceSheen
+      ? { strength: base.surfaceSheen?.strength ?? 0, ...base.surfaceSheen, ...patch.surfaceSheen }
+      : base.surfaceSheen,
     faunaLook: patch.faunaLook ?? base.faunaLook,
   };
 }
