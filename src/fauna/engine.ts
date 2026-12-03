@@ -2,6 +2,7 @@
 // depth slots with unified blurred shadows, Beer-Lambert depth absorption, surfacing rings,
 // wave refraction lift, and parameterized caustic glints.
 import type { FaunaBridge } from '../engine/runtime.ts';
+import { swellSlope } from '../engine/swell.ts';
 import { DEFAULT_FAUNA_LOOK, type Habitat, type Vec2, type WaterWorld } from '../engine/world.ts';
 import { quality } from '../water/quality.ts';
 import { stage } from '../water/stage.ts';
@@ -156,10 +157,13 @@ function spawnBiomeFauna(spawners: readonly FaunaSpawnSpec[], world: WaterWorld,
       continue;
     }
     const n = pickCount(sp, w, h);
+    const group = sp.spread ? findWetSpot(world, w, h, wade) : null;
+    const a = rand(0, TAU);
     for (let i = 0; i < n; i++) {
-      const pos = findWetSpot(world, w, h, wade);
+      const pos = group ? { x: group.x + rand(-1, 1) * sp.spread!, y: group.y + rand(-1, 1) * sp.spread! } : findWetSpot(world, w, h, wade);
       if (!pos) continue;
-      creatures.push(createCreature(sp.species, pos.x, pos.y, { wade, depthRange: sp.depthRange }));
+      const heading = group ? { x: Math.cos(a), y: Math.sin(a) } : undefined;
+      creatures.push(createCreature(sp.species, pos.x, pos.y, { wade, depthRange: sp.depthRange, heading }));
     }
   }
 
@@ -205,6 +209,8 @@ function maybeSpawnVisitors(state: BiomeFaunaState, dt: number, w: number, h: nu
 export function stepCreature(c: Creature, ctx: BehaviorContext) {
   c.alarmed = false;
   c.state.keepDepthTurn = null;
+  const memory = c.species.steerMemory ?? 1;
+  if (memory !== 1) c.acc = mul(c.acc, memory);
 
   // Separate pre-velocity steering rules (flock, chase, flee, keepDepth) from velocity-shaping rules.
   const preKinds = new Set(['flock', 'predatorChase', 'flee', 'keepDepth']);
@@ -463,6 +469,19 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
       const liftFn = world.refractsFauna
         ? (p: Vec2) => ({ x: p.x, y: p.y + world.surface(p.x, p.y, nowSec).elevation })
         : undefined;
+      // The swell overhead bends the view of each creature along its slopes, the deeper the further.
+      const sheen = world.optics.surfaceSheen;
+      const refract = sheen?.refract ?? 0;
+      const slope = refract > 0 ? swellSlope(entry.swell.dir, sheen?.scale, sheen?.speed) : undefined;
+      const liftFor = (c: Creature) => {
+        if (!slope) return liftFn;
+        const k = 10 * refract * (0.35 + 0.65 * c.z);
+        return (p: Vec2) => {
+          const q = liftFn ? liftFn(p) : p;
+          const g = slope(p.x, p.y, h, nowSec);
+          return { x: q.x + k * g.x, y: q.y + k * g.y };
+        };
+      };
 
       const drawShadows = shScale > 0.005;
       mtx.globalAlpha = entry.weight;
@@ -477,13 +496,14 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
         }
         const targetCtx = isDeep ? dtx : mtx;
         const colorFn = (css: string) => grader.grade(css, c.z, world);
+        const lift = liftFor(c);
         c.species.rig.draw({
           ctx: targetCtx,
           creature: c,
           world,
           grader,
           shadowPass: false,
-          lift: liftFn,
+          lift,
           color: colorFn,
         });
 
@@ -498,7 +518,7 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
             world,
             grader,
             shadowPass: true,
-            lift: liftFn,
+            lift,
             color: () => '#000',
           });
         }

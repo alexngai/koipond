@@ -110,8 +110,7 @@ const mixedReef = biomes.reef.extend({
   ],
   fauna: [
     ...biomes.reef.fauna,
-    { species: species.mantaRay, mode: 'solitary', count: 2 },
-    { species: species.humpbackWhale, mode: 'visitor', count: 1, every: [60, 120] },
+    { species: species.mobula, mode: 'school', count: [6, 10], spread: 220 },
   ],
 });
 

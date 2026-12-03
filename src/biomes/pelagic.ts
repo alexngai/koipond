@@ -1,7 +1,9 @@
 // Open-ocean Pelagic biome: bottomless teal-cobalt to midnight-abyssal water with subtle
 // underwater depth gradients, sculpted 3D choppy wave crests & clustered sun-glints, zero seabed
-// shadows, and dramatic depth silhouettes for manta rays, eagle rays, whale sharks, baitfish,
-// whales, and orcas.
+// shadows, and dramatic depth silhouettes for a school of mobula rays, whale sharks, and baitfish
+// that striped marlin herd into bait balls.
+// (Humpbacks and orcas are left out till their tail strokes swim fluidly; manta and eagle rays
+// give way to the mobula for now.)
 import { species } from '../fauna/species';
 import { defineBiome } from './types';
 
@@ -25,7 +27,7 @@ export const PELAGIC_OPTICS = {
     offset: [31, 13] as const,
     dayColor: [0.35, 0.72, 0.92] as const,
     nightColor: [0.14, 0.32, 0.48] as const,
-    glintStrength: 0.62,
+    glintStrength: 0, // no caustic net on the fauna: it reads as pasted on in open water
     glintColor: [0.92, 0.98, 1.0] as const,
     glintWidth: [0.04, 0.082] as const,
   },
@@ -35,20 +37,24 @@ export const PELAGIC_OPTICS = {
   shadowAlpha: 0,
   deepGlintScale: 0.1,
   lightRays: {
-    strength: 0.52,
+    strength: 0.25,
     scale: 1.0,
     speed: 0.22,
     dayColor: [0.12, 0.62, 0.74] as const,
     nightColor: [0.10, 0.28, 0.48] as const,
   },
   surfaceSheen: {
-    strength: 0.88,
-    glint: 0.92,
+    strength: 0.5,
+    glint: 0.8,
+    veil: 0.45,
+    refract: 0.5,
     scale: 0.82,
     speed: 0.38,
     dayColor: [0.78, 0.93, 0.99] as const,
     nightColor: [0.46, 0.64, 0.84] as const,
   },
+  bubbles: 0.05,
+  motes: 0.25,
   faunaLook: {
     day: { vivid: 1.4, light: 0.98, glintAlpha: 0.72 },
     night: { vivid: 0.85, light: 0.76, glintAlpha: 0.58 },
@@ -60,11 +66,9 @@ export const pelagicBiome = defineBiome({
   optics: PELAGIC_OPTICS,
   depthMode: 'directional',
   fauna: [
-    { species: species.reefFish, mode: 'school', density: { divisor: 24000, min: 16, max: 45 }, depthRange: [0.14, 0.76] },
-    { species: species.mantaRay, mode: 'solitary', count: [1, 2], depthRange: [0.16, 0.72] },
-    { species: species.eagleRay, mode: 'solitary', count: 1, depthRange: [0.22, 0.74] },
+    { species: species.reefFish, mode: 'school', density: { divisor: 8000, min: 72, max: 180 }, depthRange: [0.14, 0.76] },
+    { species: species.mobula, mode: 'school', count: [6, 10], spread: 220 },
+    { species: species.stripedMarlin, mode: 'school', count: [2, 4], spread: 400 },
     { species: species.whaleShark, mode: 'solitary', count: 1, depthRange: [0.68, 0.9] },
-    { species: species.humpbackWhale, mode: 'visitor', count: 1, every: [60, 120], initialDelay: [8, 18] },
-    { species: species.orca, mode: 'visitor', count: [2, 3], every: [90, 160], initialDelay: [30, 55], depthRange: [0.1, 0.34] },
   ],
 });

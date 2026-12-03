@@ -108,3 +108,24 @@ test('mantaRay winged rig updates trailing whip tail and continuous wing phase',
   assert.ok(manta.sway > phase0, 'wing flap phase advances');
   assert.ok(manta.x > 500, 'manta glides forward along heading');
 });
+
+test('every species draws the same markings frame to frame (no per-frame randomness)', () => {
+  // A canvas stand-in that records every call and its arguments.
+  const record = () => {
+    const calls: string[] = [];
+    const ctx: CanvasRenderingContext2D = new Proxy({} as Record<string, unknown>, {
+      get: (_, k) => (...a: unknown[]) => (calls.push(`${String(k)}(${a.join()})`), ctx), // gradients record their stops too
+      set: () => true,
+    }) as unknown as CanvasRenderingContext2D;
+    return { calls, ctx };
+  };
+  const bodyUV = (u: number, v: number) => ({ x: 100 * u, y: 20 * v });
+  for (const sp of Object.values(species)) {
+    const c = createCreature(sp, 400, 300);
+    if (!c.pattern.drawMarkings) continue;
+    const [a, b] = [record(), record()];
+    c.pattern.drawMarkings(a.ctx, bodyUV, (css) => css, c);
+    c.pattern.drawMarkings(b.ctx, bodyUV, (css) => css, c);
+    assert.deepEqual(b.calls, a.calls, `${sp.id} markings stay put`);
+  }
+});

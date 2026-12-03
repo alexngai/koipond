@@ -239,6 +239,7 @@ Implement `FloraSpec` (`{ kind, create(ctx) => { kind, getHabitats?, resize?, st
 | `species.reefShark` | `spine` | `0.34–0.50` | Mid-water reef predator |
 | `species.leopardShark` | `spine` | `0.62–0.82` | Deep bottom-cruising saddled shark (`deep` slot) |
 | `species.whaleShark` | `spine` | `0.20–0.42` | Spotted pelagic filter-feeding giant |
+| `species.stripedMarlin` | `spine` | `0.20–0.45` | Billfish hunting in small groups: herds schooling fish into bait balls and strikes through them |
 | `species.mantaRay` | `winged` | `0.16–0.40` | Chord-wise flapping pectoral wings, cephalic lobes, whip tail |
 | `species.eagleRay` | `winged` | `0.20–0.42` | Spotted pelagic ray with long whip tail |
 | `species.humpbackWhale` | `fluke` | `0.12–0.58` | Dorso-ventral fluke pitch, dive/surface cycle with blowhole rings & mist |
@@ -282,9 +283,9 @@ export const devilRay = defineSpecies({
     tailLength: 19,
     cephalicLobes: true,
   }),
-  pattern: patterns.mantaChevrons({
+  pattern: patterns.reefManta({
     base: [26, 36, 52],
-    chevron: [165, 185, 200],
+    pale: [165, 185, 200],
   }),
   behaviors: [
     behaviors.wander({ amplitude: 0.35, freq: 0.25 }),
@@ -295,8 +296,8 @@ export const devilRay = defineSpecies({
 ```
 
 - **Rigs (`rigs.*`)**: `rigs.spine(opts)`, `rigs.winged(opts)`, `rigs.fluke(opts)` — or pass any object implementing `BodyRig` (`{ init, step, draw }`).
-- **Patterns (`patterns.*`)**: `solid`, `twoToneHead`, `koiVarieties`, `spots`, `saddles`, `mantaChevrons`, `cetacean` — or implement `SurfacePattern`.
-- **Behaviors (`behaviors.*`)**: `flock`, `predatorChase`, `flee`, `holdCurrent`, `keepDepth`, `homeToHabitat`, `streamSwim`, `koiCruise`, `wander`, `diveCycle`, `visitorCruise` — or implement `BehaviorRule`.
+- **Patterns (`patterns.*`)**: `solid`, `twoToneHead`, `koiVarieties`, `spots`, `whaleShark`, `stripes`, `saddles`, `reefManta`, `cetacean` — or implement `SurfacePattern`.
+- **Behaviors (`behaviors.*`)**: `flock`, `predatorChase`, `flee`, `baitBall`, `baitBallHunt`, `holdCurrent`, `keepDepth`, `homeToHabitat`, `streamSwim`, `koiCruise`, `wander`, `diveCycle`, `visitorCruise` — or implement `BehaviorRule`.
 
 ---
 

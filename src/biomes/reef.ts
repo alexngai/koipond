@@ -3,6 +3,7 @@
 // wave refraction (surf.ts), and surface flecks/goo (beach.ts).
 import PRELUDE from '../water/prelude.glsl?raw';
 import SURF_GLSL from '../water/surf.glsl?raw';
+import SWELL from '../engine/swell.glsl?raw';
 import WATER from '../engine/water.glsl?raw';
 import {
   CELL,
@@ -78,7 +79,7 @@ export function createSurfBenthosBiomeWith(opts: SurfBenthosOptions = {}) {
     const composed = composeBenthos(spec.benthos, CELL);
     const swell = placeReefSwell(dir);
 
-    const frag = PRELUDE + '\n#define USE_SURF\n#define USE_BENTHOS\n' + SURF_GLSL + WATER;
+    const frag = PRELUDE + '\n#define USE_SURF\n#define USE_BENTHOS\n' + SWELL + SURF_GLSL + WATER;
     const floorProg = cachedProgram(ctx.slots.floor.gl, frag, WATER_SHADER_UNIFORMS);
     const surfProg = cachedProgram(ctx.slots.surface.gl, frag, WATER_SHADER_UNIFORMS);
 
@@ -227,6 +228,7 @@ export function createSurfBenthosBiomeWith(opts: SurfBenthosOptions = {}) {
   return {
     id: spec.id,
     world,
+    swell: { dir, seed },
     resize,
     draw(slots: RenderSlots, t: number, dt: number, weight: number, day: number) {
       if (weight < 0.003) return;

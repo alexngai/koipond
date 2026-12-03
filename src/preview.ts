@@ -30,10 +30,8 @@ type FaunaKey =
   | 'leopardShark'
   | 'reefShark'
   | 'whaleShark'
-  | 'mantaRay'
-  | 'eagleRay'
-  | 'humpbackWhale'
-  | 'orca';
+  | 'stripedMarlin'
+  | 'mobula';
 type PaletteKey = 'default' | 'emerald' | 'tropical' | 'pelagic' | 'jade' | 'lagoon';
 
 interface StudioState {
@@ -50,7 +48,8 @@ interface StudioState {
   schoolSize: number;
   palette: PaletteKey;
   glints: number;
-  sheen: number;
+  floraCaustics: boolean;
+  layers: Record<LayerKey, number>;
   quality: number | null;
   showFauna: boolean;
 }
@@ -66,7 +65,6 @@ interface PresetConfig {
   fauna: FaunaKey[];
   schoolSize: number;
   glints: number;
-  sheen: number;
 }
 
 const PRESETS: readonly PresetConfig[] = [
@@ -78,10 +76,9 @@ const PRESETS: readonly PresetConfig[] = [
     supportsBenthos: true,
     benthos: ['rock'],
     flora: ['kelp', 'seagrass'],
-    fauna: ['garibaldi', 'reefFish', 'leopardShark', 'humpbackWhale'],
+    fauna: ['garibaldi', 'reefFish', 'leopardShark'],
     schoolSize: 35,
     glints: 0.45,
-    sheen: 0,
   },
   {
     key: 'mixed-reef',
@@ -91,10 +88,9 @@ const PRESETS: readonly PresetConfig[] = [
     supportsBenthos: true,
     benthos: ['shelf', 'staghorn', 'brain', 'table', 'rock'],
     flora: ['seagrass'],
-    fauna: ['damsel', 'reefFish', 'reefShark', 'mantaRay', 'humpbackWhale'],
+    fauna: ['damsel', 'reefFish', 'reefShark', 'mobula'],
     schoolSize: 45,
     glints: 0.5,
-    sheen: 0,
   },
   {
     key: 'pelagic',
@@ -104,10 +100,9 @@ const PRESETS: readonly PresetConfig[] = [
     supportsBenthos: true,
     benthos: [],
     flora: [],
-    fauna: ['reefFish', 'mantaRay', 'eagleRay', 'whaleShark', 'humpbackWhale', 'orca'],
-    schoolSize: 30,
-    glints: 0.62,
-    sheen: 0.72,
+    fauna: ['reefFish', 'mobula', 'whaleShark', 'stripedMarlin'],
+    schoolSize: 90,
+    glints: 0,
   },
   {
     key: 'reef',
@@ -120,7 +115,6 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['damsel', 'reefFish', 'reefShark'],
     schoolSize: 45,
     glints: 0.5,
-    sheen: 0,
   },
   {
     key: 'pond',
@@ -133,7 +127,6 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['koi'],
     schoolSize: 0,
     glints: 0.25,
-    sheen: 0,
   },
   {
     key: 'stream',
@@ -146,7 +139,6 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['salmon'],
     schoolSize: 0,
     glints: 0.4,
-    sheen: 0,
   },
   {
     key: 'beach',
@@ -159,7 +151,6 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['reefFish', 'reefShark'],
     schoolSize: 25,
     glints: 0.5,
-    sheen: 0,
   },
 ];
 
@@ -247,31 +238,16 @@ const FAUNA_ITEMS: readonly { key: FaunaKey; label: string; build: (s: StudioSta
     code: () => `{ species: species.whaleShark, mode: 'solitary', count: 1 }`,
   },
   {
-    key: 'mantaRay',
-    label: 'Manta Ray',
-    build: () => ({ species: species.mantaRay, mode: 'solitary', count: 2, depthRange: [0.18, 0.34] }),
-    code: () => `{ species: species.mantaRay, mode: 'solitary', count: 2 }`,
+    key: 'stripedMarlin',
+    label: 'Striped Marlin',
+    build: () => ({ species: species.stripedMarlin, mode: 'school', count: [2, 4], spread: 400 }),
+    code: () => `{ species: species.stripedMarlin, mode: 'school', count: [2, 4], spread: 400 }`,
   },
   {
-    key: 'eagleRay',
-    label: 'Eagle Ray',
-    build: () => ({ species: species.eagleRay, mode: 'solitary', count: 1, depthRange: [0.22, 0.36] }),
-    code: () => `{ species: species.eagleRay, mode: 'solitary', count: 1 }`,
-  },
-  {
-    key: 'humpbackWhale',
-    label: 'Humpback',
-    build: (s) =>
-      s.preset === 'pelagic'
-        ? { species: species.humpbackWhale, mode: 'solitary', count: 1, depthRange: [0.14, 0.28] }
-        : { species: species.humpbackWhale, mode: 'visitor', count: 1, every: [35, 70], initialDelay: [6, 14] },
-    code: () => `{ species: species.humpbackWhale, mode: 'visitor', count: 1, every: [35, 70] }`,
-  },
-  {
-    key: 'orca',
-    label: 'Orca',
-    build: () => ({ species: species.orca, mode: 'solitary', count: 2, depthRange: [0.16, 0.32] }),
-    code: () => `{ species: species.orca, mode: 'solitary', count: 2 }`,
+    key: 'mobula',
+    label: 'Manta',
+    build: () => ({ species: species.mobula, mode: 'school', count: [6, 10], spread: 220 }),
+    code: () => `{ species: species.mobula, mode: 'school', count: [6, 10], spread: 220 }`,
   },
 ];
 
@@ -348,6 +324,23 @@ const PALETTES: readonly {
   },
 ];
 
+// The composable water layers, each its own optics setting, to mix and match on any scene: the surface
+// ones (the runtime's surface pass) on every scene; light rays, in the water itself (water.glsl), on all
+// but Beach and Stream, which draw their own.
+const LAYERS = [
+  { key: 'sheen', label: 'Sky Sheen', anyScene: true, get: (o: WaterOptics) => o.surfaceSheen?.strength ?? 0 },
+  { key: 'sunGlints', label: 'Sun Glints', anyScene: true, get: (o: WaterOptics) => o.surfaceSheen?.glint ?? 0 },
+  { key: 'veil', label: 'Sky Veil', anyScene: true, get: (o: WaterOptics) => o.surfaceSheen?.veil ?? 0 },
+  { key: 'refract', label: 'Refraction', anyScene: true, get: (o: WaterOptics) => o.surfaceSheen?.refract ?? 0 },
+  { key: 'foam', label: 'Foam Web', anyScene: true, get: (o: WaterOptics) => o.foam ?? 0 },
+  { key: 'bubbles', label: 'Bubbles', anyScene: true, get: (o: WaterOptics) => o.bubbles ?? 0 },
+  { key: 'motes', label: 'Marine Snow', anyScene: false, get: (o: WaterOptics) => o.motes ?? 0 },
+  { key: 'rays', label: 'Light Rays', anyScene: false, get: (o: WaterOptics) => o.lightRays?.strength ?? 0 },
+] as const;
+type LayerKey = (typeof LAYERS)[number]['key'];
+const layersOf = (spec: BiomeSpec) =>
+  Object.fromEntries(LAYERS.map((l) => [l.key, l.get(spec.optics)])) as Record<LayerKey, number>;
+
 const q = new URLSearchParams(location.search);
 const askedScene = (q.get('scene') ?? '').toLowerCase();
 const initialPreset = PRESETS.find((p) => p.key === askedScene) ?? PRESETS[0];
@@ -359,14 +352,15 @@ const state: StudioState = {
   flora: new Set(initialPreset.flora),
   fauna: new Set(initialPreset.fauna),
   kelpTension: 0.22,
-  kelpReach: 310,
+  kelpReach: 465,
   kelpStrands: 9,
   kelpSubmerged: 0.36,
   kelpHue: 46,
   schoolSize: initialPreset.schoolSize,
   palette: 'default',
   glints: initialPreset.glints,
-  sheen: initialPreset.sheen,
+  floraCaustics: true,
+  layers: layersOf(initialPreset.base),
   quality: null,
   showFauna: true,
 };
@@ -414,7 +408,12 @@ function buildActiveBiome(): BiomeSpec {
     optics: {
       ...(pal?.optics ?? {}),
       caustics: { glintStrength: state.glints },
-      surfaceSheen: { strength: state.sheen, glint: +(state.sheen * 1.04).toFixed(2) },
+      surfaceSheen: { strength: state.layers.sheen, glint: state.layers.sunGlints, veil: state.layers.veil, refract: state.layers.refract },
+      lightRays: { strength: state.layers.rays },
+      bubbles: state.layers.bubbles,
+      foam: state.layers.foam,
+      motes: state.layers.motes,
+      floraCaustics: state.floraCaustics,
     },
   });
 }
@@ -458,11 +457,19 @@ function generateSnippet(): string {
   if (preset.supportsBenthos) parts.push(`  benthos: [\n${bLines.join('\n')}\n  ],`);
   parts.push(`  flora: [\n${fLines.join('\n')}\n  ],`);
   parts.push(`  fauna: [\n${faLines.join('\n')}\n  ],`);
-  const sheenOpt =
-    state.sheen > 0
-      ? `, surfaceSheen: { strength: ${state.sheen.toFixed(2)}, glint: ${(state.sheen * 1.04).toFixed(2)} }`
-      : '';
-  parts.push(`  optics: { caustics: { glintStrength: ${state.glints.toFixed(2)} }${sheenOpt} },`);
+  const L = state.layers;
+  const f2 = (v: number) => v.toFixed(2);
+  const layerOpts = [
+    L.sheen || L.sunGlints || L.veil || L.refract
+      ? `surfaceSheen: { strength: ${f2(L.sheen)}, glint: ${f2(L.sunGlints)}, veil: ${f2(L.veil)}, refract: ${f2(L.refract)} }`
+      : '',
+    L.rays ? `lightRays: { strength: ${f2(L.rays)} }` : '',
+    L.bubbles ? `bubbles: ${f2(L.bubbles)}` : '',
+    L.foam ? `foam: ${f2(L.foam)}` : '',
+    L.motes ? `motes: ${f2(L.motes)}` : '',
+    state.floraCaustics ? '' : 'floraCaustics: false',
+  ].filter(Boolean);
+  parts.push(`  optics: { ${[`caustics: { glintStrength: ${f2(state.glints)} }`, ...layerOpts].join(', ')} },`);
 
   return `import { createPond, biomes, benthos, flora, species } from 'koipond-sim';\n\nconst customBiome = ${preset.baseName}.extend({\n${parts.join('\n')}\n});\n\ncreatePond({ biome: customBiome, time: '${state.time}' });\n`;
 }
@@ -492,7 +499,6 @@ const slSubmerged = document.getElementById('sl-submerged') as HTMLInputElement;
 const slHue = document.getElementById('sl-hue') as HTMLInputElement;
 const slSchool = document.getElementById('sl-school') as HTMLInputElement;
 const slGlints = document.getElementById('sl-glints') as HTMLInputElement;
-const slSheen = document.getElementById('sl-sheen') as HTMLInputElement;
 
 const valTension = document.getElementById('val-tension')!;
 const valReach = document.getElementById('val-reach')!;
@@ -501,7 +507,21 @@ const valSubmerged = document.getElementById('val-submerged')!;
 const valHue = document.getElementById('val-hue')!;
 const valSchool = document.getElementById('val-school')!;
 const valGlints = document.getElementById('val-glints')!;
-const valSheen = document.getElementById('val-sheen')!;
+const layerNote = document.getElementById('layer-note')!;
+const layerRows = LAYERS.map((l) => {
+  const row = document.createElement('div');
+  row.className = 'slider-row';
+  row.innerHTML = `<label for="sl-${l.key}">${l.label}</label><input id="sl-${l.key}" type="range" min="0" max="1" step="0.05" /><span class="val"></span>`;
+  const input = row.querySelector('input')!;
+  const val = row.querySelector('span')!;
+  input.addEventListener('input', () => {
+    state.layers[l.key] = parseFloat(input.value);
+    val.textContent = state.layers[l.key].toFixed(2);
+    applyChanges(120);
+  });
+  document.getElementById('layer-sliders')!.appendChild(row);
+  return { key: l.key, anyScene: l.anyScene, input, val };
+});
 
 function syncSliders() {
   slTension.value = String(state.kelpTension);
@@ -518,8 +538,13 @@ function syncSliders() {
   valSchool.textContent = String(state.schoolSize);
   slGlints.value = String(state.glints);
   valGlints.textContent = state.glints.toFixed(2);
-  slSheen.value = String(state.sheen);
-  valSheen.textContent = state.sheen.toFixed(2);
+  const composable = getPreset(state.preset).supportsBenthos; // Beach & Stream: their own shaders
+  layerNote.style.display = composable ? 'none' : 'block';
+  for (const r of layerRows) {
+    r.input.value = String(state.layers[r.key]);
+    r.input.disabled = !composable && !r.anyScene;
+    r.val.textContent = state.layers[r.key].toFixed(2);
+  }
   btnTime.textContent = state.time === 'day' ? 'Night' : 'Day';
   btnFish.textContent = state.showFauna ? 'Fauna: On' : 'Fauna: Off';
   btnFish.classList.toggle('active', state.showFauna);
@@ -542,7 +567,7 @@ function renderAllPills() {
       state.fauna = new Set(p.fauna);
       state.schoolSize = p.schoolSize;
       state.glints = p.glints;
-      state.sheen = p.sheen;
+      state.layers = layersOf(p.base);
       state.palette = 'default';
       syncSliders();
       renderAllPills();
@@ -581,6 +606,16 @@ function renderAllPills() {
     });
     floraPills.appendChild(b);
   }
+  const caustics = document.createElement('button');
+  caustics.textContent = 'Plant Caustics';
+  caustics.title = 'Caustic glints rippling over submerged kelp & seagrass';
+  if (state.floraCaustics) caustics.className = 'active';
+  caustics.addEventListener('click', () => {
+    state.floraCaustics = !state.floraCaustics;
+    renderAllPills();
+    applyChanges(60);
+  });
+  floraPills.appendChild(caustics);
 
   faunaPills.innerHTML = '';
   for (const item of FAUNA_ITEMS) {
@@ -678,11 +713,6 @@ slSchool.addEventListener('input', () => {
 slGlints.addEventListener('input', () => {
   state.glints = parseFloat(slGlints.value);
   valGlints.textContent = state.glints.toFixed(2);
-  applyChanges(120);
-});
-slSheen.addEventListener('input', () => {
-  state.sheen = parseFloat(slSheen.value);
-  valSheen.textContent = state.sheen.toFixed(2);
   applyChanges(120);
 });
 

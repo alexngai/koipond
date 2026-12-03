@@ -51,6 +51,8 @@ export interface BiomeInstance {
   draw(slots: RenderSlots, t: number, dt: number, weight: number, day: number): void;
   /** Parameters for this biome's contribution to the shared fauna glint pass. */
   glintPass(weight: number): GlintPassInput | null;
+  /** Its swell's heading & seed, for the runtime's surface layers to line up with its own water (random if absent). */
+  readonly swell?: { readonly dir: readonly [number, number]; readonly seed: readonly [number, number] };
   /** Releases all GPU textures/FBOs owned by this biome instance. */
   dispose(): void;
 }
@@ -114,6 +116,16 @@ export function mergeOptics(base: WaterOptics, patch?: BiomeOverrides['optics'])
   };
 }
 
+// A biome with land (the beach) keeps its fauna off it with each spawn's `wade`. Fauna swapped in by
+// extend() keep to the water too: the base's wade for the same species, else the shallowest it gives any.
+function keepWading(base: readonly FaunaSpawnSpec[], next: readonly FaunaSpawnSpec[]): FaunaSpawnSpec[] {
+  const wades = base.flatMap((f) => (f.wade == null ? [] : [f.wade]));
+  if (!wades.length) return [...next];
+  return next.map((f) =>
+    f.wade != null ? f : { ...f, wade: base.find((b) => b.species === f.species && b.wade != null)?.wade ?? Math.min(...wades) },
+  );
+}
+
 /** Creates an extensible BiomeSpec with `.extend(overrides)` support. */
 export function defineBiome(input: BiomeSpecInput): BiomeSpec {
   const benthos = input.benthos ?? [];
@@ -132,7 +144,7 @@ export function defineBiome(input: BiomeSpecInput): BiomeSpec {
         rampTransitions: overrides.rampTransitions ?? input.rampTransitions,
         benthos: overrides.benthos ?? benthos,
         flora: overrides.flora ?? flora,
-        fauna: overrides.fauna ?? fauna,
+        fauna: overrides.fauna ? keepWading(fauna, overrides.fauna) : fauna,
         create: overrides.create ?? input.create,
       });
     },

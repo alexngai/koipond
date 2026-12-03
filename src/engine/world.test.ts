@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWaterWorld, defaultShadowOffset, hexToRgb01, sampleRamp, tintByDepth, type WaterOptics } from './world.ts';
 import { defineBiome, mergeOptics } from '../biomes/types.ts';
+import type { FaunaSpawnSpec } from '../fauna/types.ts';
 
 const SAMPLE_OPTICS: WaterOptics = {
   dayRamp: [
@@ -85,6 +86,7 @@ test('defineBiome().extend() merges optics deeply without mutating base', () => 
       shadowAlpha: 0,
       lightRays: { strength: 0.45 },
       surfaceSheen: { strength: 0.7, glint: 0.6 },
+      bubbles: 0.4,
     },
   });
   assert.equal(base.id, 'base');
@@ -97,6 +99,16 @@ test('defineBiome().extend() merges optics deeply without mutating base', () => 
   assert.equal(ext.optics.lightRays?.strength, 0.45);
   assert.equal(ext.optics.surfaceSheen?.strength, 0.7);
   assert.equal(ext.optics.surfaceSheen?.glint, 0.6);
+  assert.equal(ext.extend({ optics: { shadowAlpha: 1 } }).optics.bubbles, 0.4);
   assert.equal(ext.depthMode, 'noise');
   assert.equal(mergeOptics(SAMPLE_OPTICS).caustics.glintStrength, 0.5);
+});
+
+test('extend() keeps swapped-in fauna wading where the base biome wades', () => {
+  const [fish, shark, manta] = [{}, {}, {}] as never[];
+  const make = (fauna: FaunaSpawnSpec[]) => defineBiome({ id: 'b', optics: SAMPLE_OPTICS, fauna, create: () => { throw new Error('not called'); } });
+  const beach = make([{ species: fish, mode: 'school', wade: 0.8 }, { species: shark, mode: 'solitary', wade: 3 }]);
+  const ext = beach.extend({ fauna: [{ species: shark, mode: 'solitary' }, { species: manta, mode: 'solitary' }, { species: fish, mode: 'school', wade: 2 }] });
+  assert.deepEqual(ext.fauna.map((f) => f.wade), [3, 0.8, 2]);
+  assert.equal(make([{ species: fish, mode: 'school' }]).extend({ fauna: [{ species: manta, mode: 'solitary' }] }).fauna[0].wade, undefined);
 });

@@ -174,14 +174,46 @@ function bakeTuftSprite(variant: TuftVariant, pal: TuftPalette, bladeCount: numb
     grad.addColorStop(0.5, pal.mid);
     grad.addColorStop(1, bright ? pal.highlight : pal.tip);
 
-    // Taper smoothly at both the buried root and the swaying tip for clean, organic flat-vector blades.
+    // A strap of eelgrass: even width along the same curve (through the root, (cx, cy) and the tip),
+    // pinched where it leaves the bed and narrowing smoothly over its top third into a round tip.
     c.fillStyle = grad;
+    const k0x = 2 * cx - 0.5 * (bx + ex);
+    const k0y = 2 * cy - 0.5 * (by + ey);
+    const N = 12;
+    const left: [number, number][] = [];
+    const right: [number, number][] = [];
+    let tipW = 0;
+    for (let j = 0; j <= N; j++) {
+      const s = j / N;
+      const a = (1 - s) * (1 - s);
+      const b2 = 2 * (1 - s) * s;
+      const d = s * s;
+      const qx = a * bx + b2 * k0x + d * ex;
+      const qy = a * by + b2 * k0y + d * ey;
+      let tx = 2 * (1 - s) * (k0x - bx) + 2 * s * (ex - k0x);
+      let ty = 2 * (1 - s) * (k0y - by) + 2 * s * (ey - k0y);
+      const tl = Math.hypot(tx, ty) || 1;
+      tx /= tl;
+      ty /= tl;
+      const top = Math.max(0, (s - 0.62) / 0.38); // narrowing smoothly over the top third into the round tip
+      const w = halfW * (0.55 + 0.45 * Math.min(1, s / 0.14)) * (1 - 0.45 * top * top * (3 - 2 * top));
+      left.push([qx - ty * w, qy + tx * w]);
+      right.push([qx + ty * w, qy - tx * w]);
+      tipW = w;
+    }
+    const along = (pts: [number, number][]) => {
+      for (let j = 1; j < pts.length - 1; j++) {
+        c.quadraticCurveTo(pts[j][0], pts[j][1], (pts[j][0] + pts[j + 1][0]) / 2, (pts[j][1] + pts[j + 1][1]) / 2);
+      }
+      c.lineTo(pts[pts.length - 1][0], pts[pts.length - 1][1]);
+    };
+    const tipNormal = Math.atan2(left[N][1] - ey, left[N][0] - ex);
     c.beginPath();
     c.moveTo(bx - ca * 5, by - sa * 5);
-    c.quadraticCurveTo(bx + ca * (len * 0.24) + px * halfW, by + sa * (len * 0.24) + py * halfW, cx + px * (halfW * 0.78), cy + py * (halfW * 0.78));
-    c.quadraticCurveTo(cx + ca * (len * 0.26) + px * (halfW * 0.42), cy + sa * (len * 0.26) + py * (halfW * 0.42), ex, ey);
-    c.quadraticCurveTo(cx + ca * (len * 0.26) - px * (halfW * 0.42), cy + sa * (len * 0.26) - py * (halfW * 0.42), cx - px * (halfW * 0.78), cy - py * (halfW * 0.78));
-    c.quadraticCurveTo(bx + ca * (len * 0.24) - px * halfW, by + sa * (len * 0.24) - py * halfW, bx - ca * 5, by - sa * 5);
+    c.lineTo(left[0][0], left[0][1]);
+    along(left);
+    c.arc(ex, ey, tipW, tipNormal, tipNormal - Math.PI, true); // round tip
+    along(right.reverse());
     c.closePath();
     c.fill();
   }
@@ -189,7 +221,21 @@ function bakeTuftSprite(variant: TuftVariant, pal: TuftPalette, bladeCount: numb
   return canvas;
 }
 
-function buildTuftSprites(baseHue: number, world: WaterWorld): HTMLCanvasElement[][] | null {
+// Seagrass is lit by the water above it: in the shallows lighter and less veiled, in deeper water darker and
+// more so. Its colours are baked in DEPTH_BANDS steps, from deep (0) to shallow, each tuft or blade drawn
+// with the step for the water depth (m) where it grows: SHALLOW_M and less the lightest, DEEP_M and more the darkest.
+const DEPTH_BANDS = 5;
+const SHALLOW_M = 2;
+const DEEP_M = 13;
+const depthBand = (d: number) =>
+  Math.round(Math.min(1, Math.max(0, (DEEP_M - d) / (DEEP_M - SHALLOW_M))) * (DEPTH_BANDS - 1));
+// A band's colour: lightness up to ±8 and depth veil (z) up to ∓0.12 round the shell's own.
+const banded = (band: number, [h, s, l]: readonly [number, number, number], z: number) => {
+  const shallow = band / (DEPTH_BANDS - 1) - 0.5;
+  return [[h, s, l + 16 * shallow] as [number, number, number], Math.min(0.97, Math.max(0.3, z - 0.24 * shallow))] as const;
+};
+
+function buildTuftSprites(baseHue: number, world: WaterWorld): HTMLCanvasElement[][][] | null {
   if (typeof document === 'undefined') return null;
 
   // 3 depth shells: deep shadowed meadow floor (z=0.88) -> rich coastal emerald (z=0.74) -> sunlit sage-olive tips (z=0.58).
@@ -227,15 +273,21 @@ function buildTuftSprites(baseHue: number, world: WaterWorld): HTMLCanvasElement
     },
   ];
 
-  return shellSpecs.map((sp) => {
-    const pal: TuftPalette = {
-      root: world.tintForDepth(hslToRgb(...sp.root), Math.min(0.96, sp.z + 0.06)),
-      mid: world.tintForDepth(hslToRgb(...sp.mid), sp.z),
-      tip: world.tintForDepth(hslToRgb(...sp.tip), Math.max(0.35, sp.z - 0.06)),
-      highlight: world.tintForDepth(hslToRgb(...sp.hi), Math.max(0.3, sp.z - 0.1)),
-    };
-    return TUFT_VARIANTS.map((v) => bakeTuftSprite(v, pal, sp.blades));
-  });
+  const tint = (band: number, hsl: readonly [number, number, number], z: number) => {
+    const [c, zz] = banded(band, hsl, z);
+    return world.tintForDepth(hslToRgb(...c), zz);
+  };
+  return Array.from({ length: DEPTH_BANDS }, (_, band) =>
+    shellSpecs.map((sp) => {
+      const pal: TuftPalette = {
+        root: tint(band, sp.root, Math.min(0.96, sp.z + 0.06)),
+        mid: tint(band, sp.mid, sp.z),
+        tip: tint(band, sp.tip, Math.max(0.35, sp.z - 0.06)),
+        highlight: tint(band, sp.hi, Math.max(0.3, sp.z - 0.1)),
+      };
+      return TUFT_VARIANTS.map((v) => bakeTuftSprite(v, pal, sp.blades));
+    }),
+  );
 }
 
 // Pre-bakes a tight, crisp shadowed root cushion shifted downstream right underneath the swaying blade bodies
@@ -329,7 +381,7 @@ export function seagrass(opts: SeagrassOptions = {}): FloraSpec {
       let perimeterBlades: PerimeterBlade[] = [];
       let builtFor = '';
 
-      let cachedSprites: HTMLCanvasElement[][] | null = null;
+      let cachedSprites: HTMLCanvasElement[][][] | null = null;
       let cachedDayBucket = -1;
       let cachedOptics: WaterOptics | null = null;
 
@@ -531,23 +583,36 @@ export function seagrass(opts: SeagrassOptions = {}): FloraSpec {
           const dists = world.disturbances;
           const shellGain = [0.22, 0.65, 1.15] as const;
 
+          // Where a swell runs (the surf grid's), each tuft and blade reads it where it stands: it surges
+          // back and forth along the swell as each crest passes over it, so the waves visibly roll through
+          // the meadow (its current, doubled, leading; the sway, on the swell's clock, lagging it as a
+          // displacement does). In streams and still water the meadow keeps its own travelling "monami".
+          const swellAt = (x: number, y: number) => {
+            if (world.flowMeta.strength > 0.05) return null;
+            const sf = world.surface(x, y, t);
+            return Math.hypot(sf.dir.x, sf.dir.y) > 1e-4 ? sf : null;
+          };
           const meadowVel = meadows.map((m) => world.velocity(m.x, m.y, 0.76, t));
 
           for (const tf of tufts) {
             const gain = shellGain[tf.shell];
-            const vel = meadowVel[tf.meadowIdx];
-            // Travelling "monami" wave rolling continuously across the wide eelgrass bed!
-            const monami = Math.sin(t * 1.45 - tf.projFlow * 0.015 + tf.phaseJitter);
-            const harmonic = Math.sin(t * 2.35 - tf.projFlow * 0.024 + tf.phaseJitter * 1.5) * 0.34;
+            const sw = swellAt(tf.x, tf.y);
+            const vel = sw ? world.velocity(tf.x, tf.y, 0.76, t) : meadowVel[tf.meadowIdx];
+            const clock = sw ? sw.phase + tf.phaseJitter : t * 1.45 - tf.projFlow * 0.015 + tf.phaseJitter;
+            const monami = Math.sin(clock);
+            const harmonic = sw
+              ? Math.sin(2 * clock + tf.phaseJitter * 1.5) * 0.34
+              : Math.sin(t * 2.35 - tf.projFlow * 0.024 + tf.phaseJitter * 1.5) * 0.34;
             const wave = monami + harmonic;
 
-            const ca = Math.cos(tf.baseAngle);
-            const sa = Math.sin(tf.baseAngle);
-            const perpX = -sa;
-            const perpY = ca;
+            const ca = sw ? sw.dir.x : Math.cos(tf.baseAngle);
+            const sa = sw ? sw.dir.y : Math.sin(tf.baseAngle);
+            const perpX = -Math.sin(tf.baseAngle);
+            const perpY = Math.cos(tf.baseAngle);
+            const [velK, alongK, perpK] = sw ? [1.3, 12, 2.5] : [0.65, 8.5, 7.5];
 
-            let targetDx = (vel.vx * 0.65 + ca * wave * 8.5) * gain + perpX * wave * 7.5 * gain;
-            let targetDy = (vel.vy * 0.65 + sa * wave * 8.5) * gain + perpY * wave * 7.5 * gain;
+            let targetDx = (vel.vx * velK + ca * wave * alongK) * gain + perpX * wave * perpK * gain;
+            let targetDy = (vel.vy * velK + sa * wave * alongK) * gain + perpY * wave * perpK * gain;
             let targetBend = wave * 0.19 * (0.4 + 0.6 * gain);
             const targetStretch = 1 + monami * 0.12 * gain;
 
@@ -559,7 +624,7 @@ export function seagrass(opts: SeagrassOptions = {}): FloraSpec {
                 const k = (1 - dist / d.radius) * d.strength * gain;
                 targetDx += (rx / dist) * k * 28;
                 targetDy += (ry / dist) * k * 28;
-                const cross = (rx * sa - ry * ca) / dist;
+                const cross = -(rx * perpX + ry * perpY) / dist; // which side of the blade, as before
                 targetBend -= cross * k * 0.38;
               }
             }
@@ -571,12 +636,15 @@ export function seagrass(opts: SeagrassOptions = {}): FloraSpec {
           }
 
           for (const b of perimeterBlades) {
-            const vel = meadowVel[b.meadowIdx];
-            const sway = Math.sin(t * 1.4 - b.projFlow * 0.015 + b.phase * 0.25) * 12;
+            const sw = swellAt(b.x, b.y);
+            const vel = sw ? world.velocity(b.x, b.y, 0.76, t) : meadowVel[b.meadowIdx];
+            const sway = Math.sin(sw ? sw.phase + b.phase * 0.07 : t * 1.4 - b.projFlow * 0.015 + b.phase * 0.25) * 12;
             const ca = Math.cos(b.baseAngle);
             const sa = Math.sin(b.baseAngle);
-            let tx = b.x + ca * b.len * 0.72 + vel.vx * 0.85 - sa * sway;
-            let ty = b.y + sa * b.len * 0.72 + vel.vy * 0.85 + ca * sway;
+            // With a swell, swaying along it (and pushed twice as hard by its current); else across the blade.
+            const [swayX, swayY, velK] = sw ? [sw.dir.x * sway, sw.dir.y * sway, 1.7] : [-sa * sway, ca * sway, 0.85];
+            let tx = b.x + ca * b.len * 0.72 + vel.vx * velK + swayX;
+            let ty = b.y + sa * b.len * 0.72 + vel.vy * velK + swayY;
             for (const d of dists) {
               const rx = b.x - d.x;
               const ry = b.y - d.y;
@@ -618,31 +686,36 @@ export function seagrass(opts: SeagrassOptions = {}): FloraSpec {
 
           // 2. Loose swaying perimeter eelgrass wisps on the surrounding sand.
           if (perimeterBlades.length) {
-            const perimPath = new Path2D();
+            const perimPaths = Array.from({ length: DEPTH_BANDS }, () => new Path2D());
             for (const b of perimeterBlades) {
               const mx = (b.x + b.tipX) * 0.5 + (b.tipY - b.y) * 0.14;
               const my = (b.y + b.tipY) * 0.5 - (b.tipX - b.x) * 0.14;
-              perimPath.moveTo(b.x, b.y);
-              perimPath.quadraticCurveTo(mx, my, b.tipX, b.tipY);
+              const path = perimPaths[depthBand(world.depth(b.x, b.y))];
+              path.moveTo(b.x, b.y);
+              path.quadraticCurveTo(mx, my, b.tipX, b.tipY);
             }
             ctx2d.lineCap = 'round';
             ctx2d.lineWidth = 2.4;
             ctx2d.globalAlpha = weight * 0.58;
-            ctx2d.strokeStyle = world.tintForDepth(hslToRgb(baseHue - 8, 42, 31), 0.78);
-            ctx2d.stroke(perimPath);
+            perimPaths.forEach((path, band) => {
+              const [c, z] = banded(band, [baseHue - 8, 42, 31], 0.78);
+              ctx2d.strokeStyle = world.tintForDepth(hslToRgb(...c), z);
+              ctx2d.stroke(path);
+            });
           }
 
           // 3. Three stacked parallax shells of seamless stylized flat-vector eelgrass sheaves.
           const shellAlphas = [0.88, 0.9, 0.92] as const;
+          const bands = tufts.map((tf) => depthBand(world.depth(tf.x, tf.y)));
           for (let sh = 0; sh < 3; sh++) {
-            const tierSprites = sprites[sh];
             ctx2d.globalAlpha = weight * shellAlphas[sh];
-            for (const tf of tufts) {
+            for (let i = 0; i < tufts.length; i++) {
+              const tf = tufts[i];
               if (tf.shell !== sh) continue;
               blitTuft(
                 ctx2d,
                 dpr,
-                tierSprites[tf.variant],
+                sprites[bands[i]][sh][tf.variant],
                 tf.x + tf.dx,
                 tf.y + tf.dy,
                 tf.baseAngle + tf.bend,
