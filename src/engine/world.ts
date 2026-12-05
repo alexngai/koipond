@@ -3,6 +3,12 @@
 // 1 seafloor, < 0 sky).
 
 export type Vec2 = { x: number; y: number };
+export interface ShadowProjection extends Vec2 {
+  /** Blur multiplier relative to the default crisp shadow (1 = shallow/crisp, >1 = wide diffused deep shadow). */
+  blur?: number;
+  /** Opacity multiplier for the shadow (1 = shallow, <1 = fainter deep-water shadow). */
+  alpha?: number;
+}
 export type RGB = readonly [number, number, number]; // 0-255
 export type RGB01 = readonly [number, number, number]; // 0-1 (for GLSL uniforms)
 export type Time = 'day' | 'night';
@@ -173,8 +179,8 @@ export interface WaterWorld {
 
   /** Beer-Lambert depth-attenuated CSS color for a creature/plant at depth z (0..1). */
   tintForDepth(rgb: RGB, z: number): string;
-  /** Projected shadow offset (stage px) for an object at (x, y, z). */
-  shadowOffset(x: number, y: number, z: number): Vec2;
+  /** Projected shadow offset (stage px) plus optional depth-dependent blur/alpha for an object at (x, y, z). */
+  shadowOffset(x: number, y: number, z: number): ShadowProjection;
 }
 
 export const STILL_SURFACE: SurfaceSample = Object.freeze({
@@ -249,10 +255,47 @@ export function tintByDepth(rgb: RGB, z: number, optics: WaterOptics, day: numbe
   return `rgb(${out[0]},${out[1]},${out[2]})`;
 }
 
+export interface DepthShadowOptions {
+  /** Minimum offset scale in very shallow water or atop reef relief (default 0.26). */
+  minScale?: number;
+  /** Maximum offset scale in deep water / drop-offs (default 3.9). */
+  maxScale?: number;
+  /** Maximum blur multiplier in deep water (default 4.2 -> wide diffused shadow). */
+  maxBlur?: number;
+  /** Opacity reduction at deepest water (default 0.48 -> 52% alpha). */
+  deepFade?: number;
+}
+
 /** Default shadow projection offset (stage px) matching koipond's top-left light vector. */
-export function defaultShadowOffset(z: number, localDepthFactor = 1): Vec2 {
-  const height = Math.max(0.15, (1 - clamp01(z)) * clamp01(localDepthFactor));
+export function defaultShadowOffset(z: number, localDepthFactor = 1): ShadowProjection {
+  const height = Math.max(0.15, (1 - clamp01(z)) * Math.max(0, localDepthFactor));
   return { x: 30 * height, y: 42 * height };
+}
+
+/**
+ * Projects a depth-aware fauna shadow from normalized local water-column depth `normDepth`
+ * (0 = shallow / atop relief, 1 = deep water / drop-off) and creature depth `z` (0 surface, 1 bed).
+ * Keeps shadows crisp and tight in shallows while exaggerating offset, blur, and softness in deep water.
+ */
+export function projectDepthShadow(
+  z: number,
+  normDepth: number,
+  opts: DepthShadowOptions = {},
+): ShadowProjection {
+  const d = clamp01(normDepth);
+  const minScale = opts.minScale ?? 0.26;
+  const maxScale = opts.maxScale ?? 3.9;
+  const maxBlur = opts.maxBlur ?? 4.2;
+  const deepFade = opts.deepFade ?? 0.48;
+  const curve = 0.24 * d + 0.76 * d * d;
+  const depthScale = minScale + (maxScale - minScale) * curve;
+  const base = defaultShadowOffset(z, depthScale);
+  return {
+    x: base.x,
+    y: base.y,
+    blur: 0.85 + (maxBlur - 0.85) * Math.pow(d, 1.45),
+    alpha: 1 - deepFade * Math.pow(d, 1.35),
+  };
 }
 
 export interface WorldProviders {
@@ -269,6 +312,11 @@ export interface WorldProviders {
   getDisturbances?: () => readonly Disturbance[];
   emitDisturbance?: (d: Disturbance) => void;
   shadowScale?: (x: number, y: number) => number;
+  /** Normalized 0..1 local water-column depth (0 shallow/relief, 1 deep) for generic depth-aware shadow offset & blur. */
+  shadowDepth?: (x: number, y: number) => number;
+  /** Tuning for `shadowDepth` projection (scales & blur range for ocean drop-offs vs shallow rivers). */
+  shadowOptions?: DepthShadowOptions;
+  shadowOffset?: (x: number, y: number, z: number) => ShadowProjection;
 }
 
 const DEFAULT_FLOW_META: WaterWorld['flowMeta'] = Object.freeze({
@@ -313,7 +361,20 @@ export function createWaterWorld(p: WorldProviders): WaterWorld {
       return tintByDepth(rgb, z, p.optics, p.getDay());
     },
     shadowOffset(x: number, y: number, z: number) {
-      return defaultShadowOffset(z, p.shadowScale ? p.shadowScale(x, y) : 1);
+      if (p.shadowOffset) return p.shadowOffset(x, y, z);
+      if (p.shadowDepth) {
+        // Blend local depth beneath the creature and slightly down-light where the shadow lands
+        // so shadows plunge smoothly as fauna swim across drop-offs, banks, and boulders.
+        const d = 0.55 * p.shadowDepth(x, y) + 0.45 * p.shadowDepth(x + 30, y + 42);
+        return projectDepthShadow(z, d, p.shadowOptions);
+      }
+      if (p.shadowScale) return defaultShadowOffset(z, p.shadowScale(x, y));
+      if (p.depth) {
+        const norm = (sx: number, sy: number) => clamp01((p.depth!(sx, sy) - 0.4) / 14);
+        const d = 0.55 * norm(x, y) + 0.45 * norm(x + 30, y + 42);
+        return projectDepthShadow(z, d, p.shadowOptions);
+      }
+      return defaultShadowOffset(z, 1);
     },
   };
 }

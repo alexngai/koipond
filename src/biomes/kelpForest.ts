@@ -44,6 +44,12 @@ export const kelpForestBiome = defineBiome({
   depthMode: 'directional',
   rampTransitions: { lo: [0.0, 0.22, 0.62], hi: [0.36, 0.72, 1.0] },
   benthos: [benthos.rockOutcrops({ density: 1.85, sizeRange: [0.2, 0.46] })],
+  benthosLayout: {
+    profile: ['shelf-dropoff', 'channel-ridges', 'patch-bommies'],
+    density: 1,
+    cohesion: 0.45,
+    reefBase: false,
+  },
   flora: [
     flora.seagrass({ density: 0.9 }),
     flora.kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [7, 11], reach: [230, 395], stalkLength: 1.5, tension: 0.22 }),

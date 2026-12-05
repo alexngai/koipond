@@ -41,6 +41,7 @@ export type {
 export {
   createWaterWorld,
   defaultShadowOffset,
+  projectDepthShadow,
   hexToRgb01,
   sampleRamp,
   tintByDepth,
@@ -50,6 +51,7 @@ export {
 } from './engine/world';
 export type {
   CausticSpec,
+  DepthShadowOptions,
   DepthStop,
   Disturbance,
   Habitat,
@@ -57,6 +59,7 @@ export type {
   LightRaySpec,
   RGB,
   RGB01,
+  ShadowProjection,
   SurfaceSample,
   SurfaceSheenSpec,
   Vec2,
@@ -66,17 +69,28 @@ export type {
 } from './engine/world';
 
 // Composable Benthos API (Phase 3).
-export { benthos, composeBenthos, benthosBed, BENTHOS_MAX_LIFT } from './benthos/index';
+export { benthos, composeBenthos, benthosBed, createBenthosLayoutField, resolveBenthosProfile, BENTHOS_MAX_LIFT, REEF_PROFILES } from './benthos/index';
 export type {
   BenthicFeature,
+  BenthicLayer,
   BenthicStamp,
+  BenthosBudResult,
+  BenthosFieldSample,
+  BenthosLayoutField,
+  BenthosLayoutOptions,
   BenthosPlaceContext,
+  BenthosProfile,
   BenthosSpot,
   BrainCoralOptions,
+  BudPlaceOptions,
+  ComposeBenthosOptions,
   ComposedBenthos,
+  FieldPlaceOptions,
+  ResolvedBenthosProfile,
   RockOutcropsOptions,
   ShelfCoralOptions,
   StaghornCoralOptions,
+  StructuredBenthosProfile,
   TableCoralOptions,
 } from './benthos/index';
 export { createSurfBenthosBiome } from './biomes/reef';

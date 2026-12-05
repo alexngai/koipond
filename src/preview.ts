@@ -10,6 +10,7 @@ import {
   hexToRgb01,
   species,
   type BenthicStamp,
+  type BenthosProfile,
   type BiomeSpec,
   type FaunaSpawnSpec,
   type FloraSpec,
@@ -18,8 +19,8 @@ import {
   type WaterOptics,
 } from './index';
 
-type PresetKey = 'kelp-forest' | 'mixed-reef' | 'pelagic' | 'reef' | 'pond' | 'stream' | 'beach';
-type BenthosKey = 'rock' | 'shelf' | 'brain' | 'staghorn' | 'table';
+type PresetKey = 'kelp-forest' | 'reef' | 'pelagic' | 'pond' | 'stream' | 'beach';
+type BenthosKey = 'rock' | 'shelf' | 'staghorn' | 'table';
 type FloraKey = 'kelp' | 'seagrass' | 'lilies';
 type FaunaKey =
   | 'reefFish'
@@ -38,6 +39,9 @@ interface StudioState {
   preset: PresetKey;
   time: Time;
   benthos: Set<BenthosKey>;
+  benthosProfile: BenthosProfile;
+  benthosDensity: number;
+  benthosCohesion: number;
   flora: Set<FloraKey>;
   fauna: Set<FaunaKey>;
   kelpTension: number;
@@ -61,6 +65,8 @@ interface PresetConfig {
   baseName: string;
   supportsBenthos: boolean;
   benthos: BenthosKey[];
+  benthosProfile?: BenthosProfile;
+  benthosCohesion?: number;
   flora: FloraKey[];
   fauna: FaunaKey[];
   schoolSize: number;
@@ -75,20 +81,24 @@ const PRESETS: readonly PresetConfig[] = [
     baseName: 'biomes.kelpForest',
     supportsBenthos: true,
     benthos: ['rock'],
+    benthosProfile: 'auto',
+    benthosCohesion: 0.45,
     flora: ['kelp', 'seagrass'],
     fauna: ['garibaldi', 'reefFish', 'leopardShark'],
     schoolSize: 35,
     glints: 0.45,
   },
   {
-    key: 'mixed-reef',
-    label: 'Mixed Reef',
+    key: 'reef',
+    label: 'Reef',
     base: biomes.reef,
     baseName: 'biomes.reef',
     supportsBenthos: true,
-    benthos: ['shelf', 'staghorn', 'brain', 'table', 'rock'],
-    flora: ['seagrass'],
-    fauna: ['damsel', 'reefFish', 'reefShark', 'mobula'],
+    benthos: ['shelf', 'staghorn', 'table'],
+    benthosProfile: 'auto',
+    benthosCohesion: 0.68,
+    flora: [],
+    fauna: ['damsel', 'reefFish', 'reefShark'],
     schoolSize: 45,
     glints: 0.5,
   },
@@ -103,18 +113,6 @@ const PRESETS: readonly PresetConfig[] = [
     fauna: ['reefFish', 'mobula', 'whaleShark', 'stripedMarlin'],
     schoolSize: 90,
     glints: 0,
-  },
-  {
-    key: 'reef',
-    label: 'Reef',
-    base: biomes.reef,
-    baseName: 'biomes.reef',
-    supportsBenthos: true,
-    benthos: ['shelf'],
-    flora: [],
-    fauna: ['damsel', 'reefFish', 'reefShark'],
-    schoolSize: 45,
-    glints: 0.5,
   },
   {
     key: 'pond',
@@ -156,10 +154,19 @@ const PRESETS: readonly PresetConfig[] = [
 
 const BENTHOS_ITEMS: readonly { key: BenthosKey; label: string; build: () => BenthicStamp; code: string }[] = [
   { key: 'rock', label: 'Rock Outcrops', build: () => benthos.rockOutcrops({ density: 1.75, sizeRange: [0.2, 0.46] }), code: 'benthos.rockOutcrops({ density: 1.75 })' },
-  { key: 'shelf', label: 'Shelf Coral', build: () => benthos.shelfCoral({ density: 0.65, smallPerLarge: 1 }), code: 'benthos.shelfCoral({ density: 0.65 })' },
-  { key: 'brain', label: 'Brain Coral', build: () => benthos.brainCoral({ density: 1.15 }), code: 'benthos.brainCoral({ density: 1.15 })' },
+  { key: 'shelf', label: 'Shelf Coral', build: () => benthos.shelfCoral({ density: 0.85, smallPerLarge: 2 }), code: 'benthos.shelfCoral({ density: 0.85, smallPerLarge: 2 })' },
   { key: 'staghorn', label: 'Staghorn', build: () => benthos.staghornCoral({ density: 1.15 }), code: 'benthos.staghornCoral({ density: 1.15 })' },
-  { key: 'table', label: 'Table Coral', build: () => benthos.tableCoral({ density: 1.0 }), code: 'benthos.tableCoral({ density: 1.0 })' },
+  { key: 'table', label: 'Table Coral', build: () => benthos.tableCoral({ density: 1.1 }), code: 'benthos.tableCoral({ density: 1.1 })' },
+];
+
+const PROFILE_ITEMS: readonly { key: BenthosProfile; label: string }[] = [
+  { key: 'auto', label: 'Auto' },
+  { key: 'shelf-dropoff', label: 'Drop-off' },
+  { key: 'spur-and-groove', label: 'Spur & Groove' },
+  { key: 'channel-ridges', label: 'Channel' },
+  { key: 'patch-bommies', label: 'Bommies' },
+  { key: 'atoll-arc', label: 'Atoll Arc' },
+  { key: 'scattered', label: 'Scattered' },
 ];
 
 const FLORA_ITEMS: readonly { key: FloraKey; label: string }[] = [
@@ -191,7 +198,7 @@ const FAUNA_ITEMS: readonly { key: FaunaKey; label: string; build: (s: StudioSta
     key: 'damsel',
     label: 'Damselfish',
     build: (s) =>
-      s.benthos.has('shelf') || s.benthos.has('brain') || s.benthos.has('staghorn') || s.benthos.has('table')
+      s.benthos.has('shelf') || s.benthos.has('staghorn') || s.benthos.has('table')
         ? {
             species: species.damsel,
             mode: 'resident',
@@ -342,13 +349,20 @@ const layersOf = (spec: BiomeSpec) =>
   Object.fromEntries(LAYERS.map((l) => [l.key, l.get(spec.optics)])) as Record<LayerKey, number>;
 
 const q = new URLSearchParams(location.search);
-const askedScene = (q.get('scene') ?? '').toLowerCase();
+const rawScene = (q.get('scene') ?? '').toLowerCase();
+const askedScene = rawScene === 'mixed-reef' ? 'reef' : rawScene;
 const initialPreset = PRESETS.find((p) => p.key === askedScene) ?? PRESETS[0];
+const askedProfile = (q.get('profile') ?? '').toLowerCase();
+const validProfile = PROFILE_ITEMS.find((p) => p.key === askedProfile)?.key;
+const askedDensity = parseFloat(q.get('density') ?? '');
 
 const state: StudioState = {
   preset: initialPreset.key,
   time: q.get('time') === 'night' ? 'night' : 'day',
   benthos: new Set(initialPreset.benthos),
+  benthosProfile: validProfile ?? initialPreset.benthosProfile ?? 'auto',
+  benthosDensity: Number.isFinite(askedDensity) ? Math.min(1.8, Math.max(0.3, askedDensity)) : 1,
+  benthosCohesion: initialPreset.benthosCohesion ?? 0.68,
   flora: new Set(initialPreset.flora),
   fauna: new Set(initialPreset.fauna),
   kelpTension: 0.22,
@@ -374,9 +388,13 @@ function getPreset(key: PresetKey): PresetConfig {
 
 function buildActiveBiome(): BiomeSpec {
   const preset = getPreset(state.preset);
+  const soloShelf = state.benthos.size === 1 && state.benthos.has('shelf');
   const bList: BenthicStamp[] = preset.supportsBenthos
-    ? BENTHOS_ITEMS.filter((b) => state.benthos.has(b.key)).map((b) => b.build())
+    ? soloShelf
+      ? [benthos.shelfCoral()]
+      : BENTHOS_ITEMS.filter((b) => state.benthos.has(b.key)).map((b) => b.build())
     : [...preset.base.benthos];
+  const rockOnly = state.benthos.size === 1 && state.benthos.has('rock');
 
   const fList: FloraSpec[] = [];
   if (state.flora.has('seagrass')) fList.push(flora.seagrass({ density: 0.9 }));
@@ -403,6 +421,18 @@ function buildActiveBiome(): BiomeSpec {
   return preset.base.extend({
     id: `${preset.key}-${++rev}`,
     benthos: bList,
+    benthosLayout:
+      preset.supportsBenthos && bList.length > 0
+        ? {
+            profile:
+              state.benthosProfile === 'auto' && rockOnly
+                ? ['shelf-dropoff', 'channel-ridges', 'patch-bommies']
+                : state.benthosProfile,
+            density: state.benthosDensity,
+            cohesion: state.benthosCohesion,
+            reefBase: !rockOnly,
+          }
+        : undefined,
     flora: fList,
     fauna: faunaList,
     optics: {
@@ -454,7 +484,14 @@ function generateSnippet(): string {
   const faLines = FAUNA_ITEMS.filter((f) => state.fauna.has(f.key)).map((f) => `    ${f.code(state)},`);
 
   const parts: string[] = [`  id: 'custom-${state.preset}',`];
-  if (preset.supportsBenthos) parts.push(`  benthos: [\n${bLines.join('\n')}\n  ],`);
+  if (preset.supportsBenthos) {
+    parts.push(`  benthos: [\n${bLines.join('\n')}\n  ],`);
+    if (state.benthos.size > 0) {
+      parts.push(
+        `  benthosLayout: { profile: '${state.benthosProfile}', density: ${state.benthosDensity.toFixed(2)}, cohesion: ${state.benthosCohesion.toFixed(2)} },`,
+      );
+    }
+  }
   parts.push(`  flora: [\n${fLines.join('\n')}\n  ],`);
   parts.push(`  fauna: [\n${faLines.join('\n')}\n  ],`);
   const L = state.layers;
@@ -479,6 +516,8 @@ const hudEl = document.getElementById('hud')!;
 const presetPills = document.getElementById('preset-pills')!;
 const benthosPills = document.getElementById('benthos-pills')!;
 const benthosNote = document.getElementById('benthos-note')!;
+const benthosLayoutControls = document.getElementById('benthos-layout-controls')!;
+const profilePills = document.getElementById('profile-pills')!;
 const floraPills = document.getElementById('flora-pills')!;
 const kelpSliders = document.getElementById('kelp-sliders')!;
 const faunaPills = document.getElementById('fauna-pills')!;
@@ -492,6 +531,8 @@ const btnToggle = document.getElementById('btn-toggle') as HTMLButtonElement;
 const btnFish = document.getElementById('btn-fish') as HTMLButtonElement;
 const btnCopy = document.getElementById('btn-copy') as HTMLButtonElement;
 
+const slBenthosDensity = document.getElementById('sl-benthos-density') as HTMLInputElement;
+const slBenthosCohesion = document.getElementById('sl-benthos-cohesion') as HTMLInputElement;
 const slTension = document.getElementById('sl-tension') as HTMLInputElement;
 const slReach = document.getElementById('sl-reach') as HTMLInputElement;
 const slStrands = document.getElementById('sl-strands') as HTMLInputElement;
@@ -500,6 +541,8 @@ const slHue = document.getElementById('sl-hue') as HTMLInputElement;
 const slSchool = document.getElementById('sl-school') as HTMLInputElement;
 const slGlints = document.getElementById('sl-glints') as HTMLInputElement;
 
+const valBenthosDensity = document.getElementById('val-benthos-density')!;
+const valBenthosCohesion = document.getElementById('val-benthos-cohesion')!;
 const valTension = document.getElementById('val-tension')!;
 const valReach = document.getElementById('val-reach')!;
 const valStrands = document.getElementById('val-strands')!;
@@ -524,6 +567,10 @@ const layerRows = LAYERS.map((l) => {
 });
 
 function syncSliders() {
+  slBenthosDensity.value = String(state.benthosDensity);
+  valBenthosDensity.textContent = `${state.benthosDensity.toFixed(2)}×`;
+  slBenthosCohesion.value = String(state.benthosCohesion);
+  valBenthosCohesion.textContent = state.benthosCohesion.toFixed(2);
   slTension.value = String(state.kelpTension);
   valTension.textContent = state.kelpTension.toFixed(2);
   slReach.value = String(state.kelpReach);
@@ -548,6 +595,7 @@ function syncSliders() {
   btnTime.textContent = state.time === 'day' ? 'Night' : 'Day';
   btnFish.textContent = state.showFauna ? 'Fauna: On' : 'Fauna: Off';
   btnFish.classList.toggle('active', state.showFauna);
+  benthosLayoutControls.style.display = composable && state.benthos.size > 0 ? 'flex' : 'none';
   kelpSliders.style.display = state.flora.has('kelp') ? 'flex' : 'none';
   schoolRow.style.display = state.fauna.has('reefFish') ? 'grid' : 'none';
 }
@@ -563,6 +611,9 @@ function renderAllPills() {
     b.addEventListener('click', () => {
       state.preset = p.key;
       state.benthos = new Set(p.benthos);
+      state.benthosProfile = p.benthosProfile ?? 'auto';
+      state.benthosDensity = 1;
+      state.benthosCohesion = p.benthosCohesion ?? 0.68;
       state.flora = new Set(p.flora);
       state.fauna = new Set(p.fauna);
       state.schoolSize = p.schoolSize;
@@ -586,10 +637,25 @@ function renderAllPills() {
     b.addEventListener('click', () => {
       if (state.benthos.has(item.key)) state.benthos.delete(item.key);
       else state.benthos.add(item.key);
+      syncSliders();
       renderAllPills();
       applyChanges(60);
     });
     benthosPills.appendChild(b);
+  }
+
+  profilePills.innerHTML = '';
+  for (const item of PROFILE_ITEMS) {
+    const b = document.createElement('button');
+    b.textContent = item.label;
+    b.disabled = !preset.supportsBenthos || state.benthos.size === 0;
+    if (state.benthosProfile === item.key) b.className = 'active';
+    b.addEventListener('click', () => {
+      state.benthosProfile = item.key;
+      renderAllPills();
+      applyChanges(40);
+    });
+    profilePills.appendChild(b);
   }
 
   floraPills.innerHTML = '';
@@ -680,6 +746,16 @@ for (const tabBtn of document.querySelectorAll<HTMLButtonElement>('[data-tab]'))
 }
 
 // Sliders
+slBenthosDensity.addEventListener('input', () => {
+  state.benthosDensity = parseFloat(slBenthosDensity.value);
+  valBenthosDensity.textContent = `${state.benthosDensity.toFixed(2)}×`;
+  applyChanges(140);
+});
+slBenthosCohesion.addEventListener('input', () => {
+  state.benthosCohesion = parseFloat(slBenthosCohesion.value);
+  valBenthosCohesion.textContent = state.benthosCohesion.toFixed(2);
+  applyChanges(140);
+});
 slTension.addEventListener('input', () => {
   state.kelpTension = parseFloat(slTension.value);
   valTension.textContent = state.kelpTension.toFixed(2);
