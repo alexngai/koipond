@@ -687,54 +687,76 @@ export function kelpForest(opts: KelpForestOptions = {}): FloraSpec {
               beds.push({ x: a.x, y: a.y, r: Math.max(48, a.r), nStrands: n, lush });
             }
           } else {
-            // Concentrate the same total strand budget into 1-2 lush, tightly clustered kelp groves,
-            // leaving other outcrops bare/sparse so the ocean has authentic dense canopies and open water!
-            const totalBudget = Math.max(14, Math.round(visible.length * meanStalks * density));
+            // Concentrate the strand budget into 1-2 lush kelp groves anchored along the major
+            // rocky reef ledges & pinnacles, leaving sandy surge channels open between groves.
+            const totalBudget = Math.max(16, Math.min(72, Math.round(visible.length * meanStalks * 0.72 * density)));
 
-            // Prefer picking a primary focal rock that sits nicely inside the viewport (not clipped at edges).
-            const interiorScore = (a: Habitat) => {
+            // Favor substantial bedrock ledges/pinnacles in shallow-to-mid reef zones inside the viewport.
+            const anchorScore = (a: Habitat) => {
               const mx = Math.min(a.x, w - a.x) / Math.max(1, w * 0.5);
               const my = Math.min(a.y, h - a.y) / Math.max(1, h * 0.5);
-              return Math.max(0.05, Math.min(1, mx) * Math.min(1, my)) * (0.65 + 0.35 * (a.r / 90)) * rand(0.75, 1.25);
+              const interior = Math.max(0.12, Math.min(1, mx) * Math.min(1, my));
+              const isMajor = a.tags?.includes('pinnacle') ? 1.3 : a.tags?.includes('ledge') ? 1.15 : 0.85;
+              const d = world.depth(a.x, a.y);
+              const depthPref = Math.max(0.35, 1.15 - d / 16);
+              return interior * isMajor * depthPref * (0.65 + 0.35 * (a.r / 90)) * rand(0.8, 1.2);
             };
             const scored = visible
-              .map((a, idx) => ({ a, idx, score: interiorScore(a) }))
+              .map((a, idx) => ({ a, idx, score: anchorScore(a) }))
               .sort((p, q) => q.score - p.score);
 
             const primary = scored[0].a;
-            const chosen: { a: Habitat; weight: number; lush: boolean }[] = [{ a: primary, weight: 1.85, lush: true }];
+            const chosen: { a: Habitat; weight: number; lush: boolean }[] = [{ a: primary, weight: 1.75, lush: true }];
             const used = new Set<Habitat>([primary]);
 
-            // Pull in 1-2 nearby neighboring rocks to form a cohesive sprawling kelp grove.
-            const groveRadius = Math.max(320, Math.min(w, h) * 0.44);
-            const neighbors = visible
-              .filter((a) => !used.has(a))
-              .map((a) => ({ a, d: Math.hypot(a.x - primary.x, a.y - primary.y) }))
-              .sort((p, q) => p.d - q.d);
-
-            let groveAdded = 0;
-            for (const nb of neighbors) {
-              if (groveAdded >= 2) break;
-              if (nb.d <= groveRadius || groveAdded === 0) {
-                chosen.push({ a: nb.a, weight: groveAdded === 0 ? 1.25 : 0.85, lush: groveAdded === 0 });
-                used.add(nb.a);
-                groveAdded++;
+            // Chain 2-3 nearby connected ridge outcrops into one sprawling rocky-reef kelp grove.
+            const groveRadius = Math.max(260, Math.min(w, h) * 0.36);
+            const maxGroveAdds = visible.length >= 10 ? 3 : 2;
+            for (let g = 0; g < maxGroveAdds; g++) {
+              let bestNb: Habitat | null = null;
+              let bestDist = Infinity;
+              for (const cand of visible) {
+                if (used.has(cand)) continue;
+                // Measure distance to the closest already-selected rock in this grove so groves trace ledges.
+                let minD = Infinity;
+                for (const u of used) minD = Math.min(minD, Math.hypot(cand.x - u.x, cand.y - u.y));
+                if (minD < bestDist) {
+                  bestDist = minD;
+                  bestNb = cand;
+                }
+              }
+              if (!bestNb) break;
+              if (bestDist <= groveRadius || g === 0) {
+                chosen.push({ a: bestNb, weight: g === 0 ? 1.25 : 0.85, lush: g === 0 });
+                used.add(bestNb);
+              } else {
+                break;
               }
             }
 
-            // On larger fields with >= 6 outcrops, optionally seed a smaller second grove across the open channel.
+            // Across a sandy channel or second bommie, seed a cohesive secondary grove of 1-2 outcrops.
             if (visible.length >= 6) {
-              const far = scored.find((s) => !used.has(s.a) && Math.hypot(s.a.x - primary.x, s.a.y - primary.y) > groveRadius * 0.9);
+              const far = scored.find(
+                (s) => !used.has(s.a) && Math.hypot(s.a.x - primary.x, s.a.y - primary.y) > groveRadius * 1.05,
+              );
               if (far) {
-                chosen.push({ a: far.a, weight: 0.95, lush: true });
+                chosen.push({ a: far.a, weight: 1.1, lush: true });
                 used.add(far.a);
+                const farNb = visible
+                  .filter((a) => !used.has(a))
+                  .map((a) => ({ a, d: Math.hypot(a.x - far.a.x, a.y - far.a.y) }))
+                  .sort((p, q) => p.d - q.d)[0];
+                if (farNb && farNb.d <= groveRadius * 0.9) {
+                  chosen.push({ a: farNb.a, weight: 0.75, lush: false });
+                  used.add(farNb.a);
+                }
               }
             }
 
             const weightSum = chosen.reduce((s, c) => s + c.weight, 0);
             for (const c of chosen) {
               const share = Math.round((totalBudget * c.weight) / weightSum);
-              const n = Math.max(6, Math.min(24, share));
+              const n = Math.max(5, Math.min(20, share));
               beds.push({ x: c.a.x, y: c.a.y, r: Math.max(48, c.a.r), nStrands: n, lush: c.lush });
             }
           }

@@ -320,18 +320,22 @@ export function composeBenthos(
   }
   sortedLayers.sort((a, b) => a.lift - b.lift);
 
-  // Subtle seamless reef-base limestone/rubble pads filling crevices beneath fused coral clusters
-  // (skipped for isolated colonies so standalone coral heads sit crisply on open sand).
+  // Subtle seamless reef-base skirt filling crevices beneath fused coral or rocky reef clusters
+  // (skipped for isolated heads so standalone outcrops/corals sit crisply on open sand).
   const basePads: { x: number; y: number; path: Path2D }[] = [];
+  let isRockyBase = false;
   if (field.reefBase) {
-    const coralFeatures = features.filter((f) => f.habitat?.kind === 'shelter' && f.r >= 26);
-    for (const f of coralFeatures) {
-      if (field.sample(f.x, f.y).suitability < 0.24) continue;
-      const hasNeighbor = coralFeatures.some(
-        (other) => other !== f && Math.hypot(other.x - f.x, other.y - f.y) < 1.25 * (f.r + other.r),
+    const coralCount = features.filter((f) => f.habitat?.kind === 'shelter').length;
+    const rockCount = features.filter((f) => f.habitat?.kind === 'outcrop').length;
+    isRockyBase = rockCount > coralCount;
+    const candidates = features.filter((f) => (f.habitat?.kind === 'shelter' || f.habitat?.kind === 'outcrop') && f.r >= 26);
+    for (const f of candidates) {
+      if (field.sample(f.x, f.y).suitability < 0.22) continue;
+      const hasNeighbor = candidates.some(
+        (other) => other !== f && Math.hypot(other.x - f.x, other.y - f.y) < 1.28 * (f.r + other.r),
       );
       if (!hasNeighbor) continue;
-      basePads.push({ x: f.x, y: f.y, path: makeBasePadPath(f.r * 1.03) });
+      basePads.push({ x: f.x, y: f.y, path: makeBasePadPath(f.r * (isRockyBase ? 1.06 : 1.03)) });
     }
   }
 
@@ -359,13 +363,13 @@ export function composeBenthos(
           mctx.fill(pad.path);
         }
         ctx.save();
-        ctx.globalAlpha = 0.1;
+        ctx.globalAlpha = isRockyBase ? 0.13 : 0.1;
         ctx.drawImage(mask, 2.5, 3.5);
         mctx.setTransform(1, 0, 0, 1, 0, 0);
         mctx.globalCompositeOperation = 'source-in';
-        mctx.fillStyle = '#a4aa94';
+        mctx.fillStyle = isRockyBase ? '#5a6b6c' : '#a4aa94';
         mctx.fillRect(0, 0, w, h);
-        ctx.globalAlpha = 0.22;
+        ctx.globalAlpha = isRockyBase ? 0.28 : 0.22;
         ctx.drawImage(mask, 0, 0);
         ctx.restore();
       }

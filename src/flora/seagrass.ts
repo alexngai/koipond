@@ -413,30 +413,35 @@ export function seagrass(opts: SeagrassOptions = {}): FloraSpec {
         const meanLen = (lenRange[0] + lenRange[1]) * 0.5;
 
         for (let mIdx = 0; mIdx < meadowCount; mIdx++) {
-          const lobeCount = mIdx === 0 ? 3 : Math.random() < 0.55 ? 3 : 2;
-          const mainR = Math.max(66, Math.min(142, Math.sqrt(perMeadowArea / (Math.PI * lobeCount * 0.76))));
+          const lobeCount = mIdx === 0 ? 4 : Math.random() < 0.6 ? 3 : 2;
+          const mainR = Math.max(60, Math.min(132, Math.sqrt(perMeadowArea / (Math.PI * lobeCount * 0.72))));
 
           let bestX = rand(mainR * 0.85, Math.max(mainR + 10, w - mainR * 0.85));
           let bestY = rand(mainR * 0.85, Math.max(mainR + 10, h - mainR * 0.85));
           let bestScore = -Infinity;
 
-          for (let k = 0; k < 36; k++) {
+          for (let k = 0; k < 44; k++) {
             const tx = rand(mainR * 0.72, Math.max(mainR + 10, w - mainR * 0.72));
             const ty = rand(mainR * 0.72, Math.max(mainR + 10, h - mainR * 0.72));
             let minRockClear = 300;
             for (const r of rocks) {
-              minRockClear = Math.min(minRockClear, Math.hypot(r.x - tx, r.y - ty) - (r.r + mainR * 0.72));
+              minRockClear = Math.min(minRockClear, Math.hypot(r.x - tx, r.y - ty) - (r.r + mainR * 0.78));
             }
             let minMeadowClear = 400;
             for (const o of meadows) {
               minMeadowClear = Math.min(minMeadowClear, Math.hypot(o.x - tx, o.y - ty) - mainR * 2.15);
             }
-            const score = Math.min(minRockClear, 80) + Math.min(minMeadowClear, 100);
+            // Prefer sunlit shallow-to-mid sandy flats & sheltered pockets flanking rocky reefs
+            // (avoiding bare deep abyssal drop-offs and keeping clean clearance from rock holdfasts).
+            const d = world.depth(tx, ty);
+            const depthScore = d < 9 ? (1 - Math.abs(d - 4.2) / 7) * 55 : -40;
+            const reefMarginBonus = rocks.length > 0 && minRockClear > 8 && minRockClear < 140 ? 28 : 0;
+            const score = Math.min(minRockClear, 70) + Math.min(minMeadowClear, 95) + depthScore + reefMarginBonus;
             if (score > bestScore) {
               bestScore = score;
               bestX = tx;
               bestY = ty;
-              if (minRockClear > 15 && minMeadowClear > 20) break;
+              if (minRockClear > 18 && minMeadowClear > 24 && d < 8) break;
             }
           }
 
@@ -444,21 +449,29 @@ export function seagrass(opts: SeagrassOptions = {}): FloraSpec {
           const flowDx = Math.cos(flowAngle);
           const flowDy = Math.sin(flowAngle);
           const lobes: MeadowLobe[] = [];
-          const clusterAxis = flowAngle + rand(-1.05, 1.05);
+          const clusterAxis = flowAngle + rand(-1.2, 1.2);
 
           for (let l = 0; l < lobeCount; l++) {
-            const offsetDist = l === 0 ? 0 : mainR * rand(0.74, 1.12);
-            const offsetAng = l === 0 ? 0 : clusterAxis + (l === 1 ? rand(-0.48, 0.48) : Math.PI + rand(-0.75, 0.75));
-            const scale = l === 0 ? 1 : rand(0.72, 0.94);
-            const rx = mainR * scale * rand(0.95, 1.24);
-            const ry = mainR * scale * rand(0.72, 0.96);
+            const offsetDist = l === 0 ? 0 : mainR * rand(0.58, 1.05);
+            const offsetAng =
+              l === 0
+                ? 0
+                : clusterAxis +
+                  (l === 1
+                    ? rand(-0.65, 0.65)
+                    : l === 2
+                      ? Math.PI + rand(-0.85, 0.85)
+                      : rand(0, TAU));
+            const scale = l === 0 ? 1 : l === lobeCount - 1 ? rand(0.5, 0.76) : rand(0.68, 0.9);
+            const rx = mainR * scale * rand(0.88, 1.28);
+            const ry = mainR * scale * rand(0.62, 0.98);
             lobes.push({
               x: bestX + Math.cos(offsetAng) * offsetDist,
               y: bestY + Math.sin(offsetAng) * offsetDist,
               rx,
               ry,
-              rot: flowAngle + rand(-0.55, 0.55),
-              swirl: rand(-0.4, 0.4),
+              rot: offsetAng + rand(-0.7, 0.7),
+              swirl: rand(-0.55, 0.55),
             });
           }
 

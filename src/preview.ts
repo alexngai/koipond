@@ -82,7 +82,7 @@ const PRESETS: readonly PresetConfig[] = [
     supportsBenthos: true,
     benthos: ['rock'],
     benthosProfile: 'auto',
-    benthosCohesion: 0.45,
+    benthosCohesion: 0.66,
     flora: ['kelp', 'seagrass'],
     fauna: ['garibaldi', 'reefFish', 'leopardShark'],
     schoolSize: 35,
@@ -153,7 +153,7 @@ const PRESETS: readonly PresetConfig[] = [
 ];
 
 const BENTHOS_ITEMS: readonly { key: BenthosKey; label: string; build: () => BenthicStamp; code: string }[] = [
-  { key: 'rock', label: 'Rock Outcrops', build: () => benthos.rockOutcrops({ density: 1.75, sizeRange: [0.2, 0.46] }), code: 'benthos.rockOutcrops({ density: 1.75 })' },
+  { key: 'rock', label: 'Rock Outcrops', build: () => benthos.rockOutcrops({ density: 1.55, sizeRange: [0.22, 0.48] }), code: 'benthos.rockOutcrops({ density: 1.55 })' },
   { key: 'shelf', label: 'Shelf Coral', build: () => benthos.shelfCoral({ density: 0.85, smallPerLarge: 2 }), code: 'benthos.shelfCoral({ density: 0.85, smallPerLarge: 2 })' },
   { key: 'staghorn', label: 'Staghorn', build: () => benthos.staghornCoral({ density: 1.15 }), code: 'benthos.staghornCoral({ density: 1.15 })' },
   { key: 'table', label: 'Table Coral', build: () => benthos.tableCoral({ density: 1.1 }), code: 'benthos.tableCoral({ density: 1.1 })' },
@@ -430,7 +430,7 @@ function buildActiveBiome(): BiomeSpec {
                 : state.benthosProfile,
             density: state.benthosDensity,
             cohesion: state.benthosCohesion,
-            reefBase: !rockOnly,
+            reefBase: true,
           }
         : undefined,
     flora: fList,

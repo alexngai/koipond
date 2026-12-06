@@ -122,7 +122,7 @@ export function createBenthosLayoutField(
   };
 
   // Profile-specific randomized parameters (fixed per layout instance).
-  const shelfEdge = rand(0.45, 0.57) + densShift * 0.45;
+  const shelfEdge = rand(0.49, 0.61) + densShift * 0.45;
   const shelfFreq = rand(1.15, 1.75);
   // Steepness of the shelf drop-off wall: ~55% dramatic cliff wall, ~45% broader terraced fore-reef slope.
   const dropoffSteep = Math.random() < 0.58 ? rand(0.11, 0.17) : rand(0.22, 0.32);
@@ -255,22 +255,25 @@ export function createBenthosLayoutField(
     }
 
     if (profile === 'spur-and-groove') {
-      const warp = 1.05 * fbm2(u * 1.5, v * 1.35, seed);
-      const phase = u * spurCount * Math.PI + spurPhase + warp;
+      // Strong organic domain warp + uneven spur reach so spurs meander naturally instead of forming straight stripes.
+      const uW = u + 0.2 * fbm2(u * 1.5, v * 1.5, seed) + 0.07 * fbm2(u * 3.1, v * 3.1, seed + 17);
+      const phase = uW * spurCount * Math.PI + spurPhase;
       const wave = Math.cos(phase);
       const spur = smoothstep(-0.18 - densShift * 0.7, 0.52, wave);
       const spurSpine = smoothstep(0.15, 0.92, wave);
       const backCrest = smoothstep(0.02, 0.14, depth) * (1 - smoothstep(crestDepth, crestDepth + 0.19, depth));
-      const seawardReach = spurReach + 0.09 * fbm2(u * 2.2, 1.3, seed + 53);
-      const taper = smoothstep(0.02, 0.11, depth) * (1 - smoothstep(crestDepth + 0.28, seawardReach, depth));
+      const seawardReach = spurReach + 0.14 * fbm2(uW * 1.9, 0.8, seed + 53);
+      const taper = smoothstep(0.02, 0.11, depth) * (1 - smoothstep(crestDepth + 0.24, seawardReach, depth));
       const suit = clamp01(Math.max(backCrest * (0.48 + 0.52 * spur), spur * taper));
       const ridge = clamp01(Math.max(backCrest * 0.85, spurSpine * taper));
 
-      // Shallow turquoise back-reef crest -> raised spur shelves separated by deeper blue sand grooves -> outer drop-off.
-      const baseSlope = smoothstep(0.0, 0.95, depth) * 0.78;
-      const outerDrop = 0.26 * smoothstep(seawardReach - 0.14, seawardReach + 0.12, depth);
-      const grooveCarve = (0.14 * (1 - spur) - 0.22 * spur) * taper;
-      const bedDepth = clamp01(0.06 + baseSlope + outerDrop + grooveCarve - 0.12 * backCrest + undul);
+      // Gentle, natural sloping reef shelf with soft turquoise shoaling along warped spurs (never hard zebra bands).
+      const baseSlope = smoothstep(0.0, 0.92, depth) * 0.76;
+      const outerDrop = 0.24 * smoothstep(seawardReach - 0.18, seawardReach + 0.14, depth);
+      const softSpur = 0.5 + 0.5 * wave;
+      const softTaper = smoothstep(0.04, 0.2, depth) * (1 - smoothstep(crestDepth + 0.12, seawardReach - 0.04, depth));
+      const grooveMod = (0.045 - 0.12 * softSpur) * softTaper;
+      const bedDepth = clamp01(0.06 + baseSlope + outerDrop + grooveMod - 0.1 * backCrest + undul);
       return [suit, ridge, bedDepth];
     }
 
