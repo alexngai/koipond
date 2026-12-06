@@ -216,6 +216,23 @@
             </div>
           </div>
 
+          <div id="benthos-layout-controls" style="display: flex; flex-direction: column; gap: 7px">
+            <div>
+              <div class="section-label">Reef Layout</div>
+              <div class="pills" id="profile-pills"></div>
+            </div>
+            <div class="slider-row">
+              <label for="sl-benthos-density">Density</label>
+              <input id="sl-benthos-density" type="range" min="0.3" max="1.8" step="0.05" value="1" />
+              <span class="val" id="val-benthos-density">1.00×</span>
+            </div>
+            <div class="slider-row">
+              <label for="sl-benthos-cohesion">Cohesion</label>
+              <input id="sl-benthos-cohesion" type="range" min="0" max="1" step="0.05" value="0.68" />
+              <span class="val" id="val-benthos-cohesion">0.68</span>
+            </div>
+          </div>
+
           <div>
             <div class="section-label">Dynamic Flora</div>
             <div class="pills" id="flora-pills"></div>

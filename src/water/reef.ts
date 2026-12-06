@@ -124,8 +124,13 @@ export function drawReefHeight(plates: Plate[], w: number, h: number): HTMLCanva
 // The reef's swell: long and slow, rolling in along `dir` (the floor's u_dir: x right, y up) towards
 // the sand on that side of the screen (its water's edge just off the screen there), within 17
 // degrees of head-on.
-export function placeReefSwell(dir: [number, number]): Swell {
-  return { facing: Math.atan2(-dir[1], dir[0]), land: 0, angle: rand(-0.3, 0.3), period: rand(14, 18), height: rand(0.6, 1), seed: rand(0, 100) };
+export function placeReefSwell(
+  dir: [number, number],
+  opts: { period?: readonly [number, number]; height?: readonly [number, number] } = {},
+): Swell {
+  const [pLo, pHi] = opts.period ?? [14, 18];
+  const [hLo, hHi] = opts.height ?? [0.6, 1];
+  return { facing: Math.atan2(-dir[1], dir[0]), land: 0, angle: rand(-0.3, 0.3), period: rand(pLo, pHi), height: rand(hLo, hHi), seed: rand(0, 100) };
 }
 
 // The reef's seabed, for the swell (surf.ts: buildSurf()): shelving from the sand at the water's

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createWaterWorld, defaultShadowOffset, hexToRgb01, sampleRamp, tintByDepth, type WaterOptics } from './world.ts';
+import { createWaterWorld, defaultShadowOffset, projectDepthShadow, hexToRgb01, sampleRamp, tintByDepth, type WaterOptics } from './world.ts';
 import { defineBiome, mergeOptics } from '../biomes/types.ts';
 import type { FaunaSpawnSpec } from '../fauna/types.ts';
 
@@ -53,6 +53,24 @@ test('defaultShadowOffset shrinks closer to the floor (z -> 1)', () => {
   const top = defaultShadowOffset(0, 1);
   const bottom = defaultShadowOffset(1, 1);
   assert.ok(top.x > bottom.x && top.y > bottom.y);
+});
+
+test('projectDepthShadow and shadowDepth exaggerate offset, blur, and fade in deep water', () => {
+  const shallow = projectDepthShadow(0.3, 0.1);
+  const deep = projectDepthShadow(0.3, 0.92);
+  assert.ok(deep.x > shallow.x * 3 && deep.y > shallow.y * 3, 'deep drop-off shadow offsets much farther');
+  assert.ok((deep.blur ?? 1) > (shallow.blur ?? 1) * 2.5, 'deep drop-off shadow blurs much wider');
+  assert.ok((deep.alpha ?? 1) < (shallow.alpha ?? 1), 'deep drop-off shadow softens in opacity');
+
+  const world = createWaterWorld({
+    optics: SAMPLE_OPTICS,
+    getSize: () => ({ width: 1200, height: 800 }),
+    getDay: () => 1,
+    shadowDepth: (x) => (x < 600 ? 0.1 : 0.95),
+  });
+  const sOff = world.shadowOffset(100, 400, 0.3);
+  const dOff = world.shadowOffset(900, 400, 0.3);
+  assert.ok(dOff.x > sOff.x * 3 && (dOff.blur ?? 1) > (sOff.blur ?? 1) * 2);
 });
 
 test('createWaterWorld provides defaults and tracks disturbances', () => {

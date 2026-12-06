@@ -102,18 +102,19 @@ vec3 marineSnow(vec2 p, vec3 col, vec2 swDir, float slope, float h0) {
 
 #ifdef USE_SURF
 float foamAt(Surf s) {
-  float broken = smoothstep(0.2, 0.8, s.foam) * smoothstep(0.0, 4.0, s.run);
+  float broken = smoothstep(0.38, 0.92, s.foam) * smoothstep(0.0, 5.0, s.run);
   float ahead = -s.th;
-  float reach = min(1.1, s.run / 12.0);
-  float spill = broken * smoothstep(-0.35, -0.15, ahead) * (1.0 - smoothstep(0.7 * reach, reach, ahead));
-  float wake = s.foam * smoothstep(0.0, 2.0, s.run) * smoothstep(-0.35, -0.15, s.th) * exp(-max(s.th, 0.0) / 0.9);
-  return 0.6 * max(spill, wake);
+  float reach = min(0.65, s.run / 16.0);
+  float spill = broken * smoothstep(-0.3, -0.12, ahead) * (1.0 - smoothstep(0.65 * reach, reach, ahead));
+  float wake = smoothstep(0.3, 0.9, s.foam) * smoothstep(0.0, 3.0, s.run) * smoothstep(-0.3, -0.12, s.th) * exp(-max(s.th, 0.0) / 0.48);
+  return 0.42 * max(spill, wake);
 }
 
 float whiteLace(vec2 m, Surf s) {
   float amount = foamAt(s);
   float c = cells(m / 6.0 + u_surfSize.w, u_time * 0.3);
-  return amount < 0.02 ? 0.0 : 1.0 - smoothstep(amount * 0.45 - 0.01, amount * 0.45 + 0.01, c);
+  float t = amount * 0.30;
+  return amount < 0.03 ? 0.0 : 1.0 - smoothstep(t - 0.015, t + 0.02, c);
 }
 #endif
 
@@ -129,11 +130,21 @@ vec4 shade(vec2 p) {
   vec2 m = vec2(p.x, u_res.y / u_cell - p.y) * CSS * u_surfGrid.w / hpx;
   Surf s = surfAt(m);
   if (u_layer > 0.5) {
-    float a = whiteLace(m, s) * mix(0.55, 0.85, u_day);
+    float a = whiteLace(m, s) * mix(0.32, 0.56, u_day);
     return vec4(mix(vec3(0.30, 0.43, 0.46), vec3(0.92, 0.98, 1.0), u_day) * a, a);
   }
 #else
   if (u_layer > 0.5) return vec4(0.0); // nothing of its own on the surface
+#endif
+
+  // Dynamic 2D seafloor bathymetry packed in u_benthosBump.g (enabled when .b > 0.5) replaces
+  // the flat linear depth ramp so drop-offs, channels, atoll lagoons, and bommie shoals sculpt
+  // the water color, coral depth tinting, and caustics together.
+  float liftNorm = 0.0;
+#ifdef USE_BENTHOS
+  vec4 bumpSample = texture2D(u_benthosBump, p / u_bedView);
+  liftNorm = bumpSample.r;
+  x = mix(x, bumpSample.g, bumpSample.b);
 #endif
 
   // Subtle organic underwater depth-column gradient (smooth luminous teal-cobalt -> deep abyssal navy).
@@ -152,9 +163,12 @@ vec4 shade(vec2 p) {
 
 #ifdef USE_BENTHOS
   vec4 ben = texture2D(u_benthos, p / u_bedView);
-  vec3 tinted = ben.rgb * mix(vec3(1.0), u_absorption, smoothstep(0.1, 0.7, x));
-  day = mix(day, mix(tinted, day, 0.05 + 0.7 * smoothstep(0.1, 0.9, x)), ben.a);
-  night = mix(night, ben.rgb * vec3(0.16, 0.24, 0.30) + 0.4 * night, ben.a);
+  // Tall coral pinnacles & bommie towers rise up through the water column, so their upper tiers
+  // sit under shallower water: less blue absorption, less depth haze, warmer sunlit colors.
+  float benDepth = clamp(x - liftNorm * 0.78, 0.0, 1.0);
+  vec3 tinted = ben.rgb * mix(vec3(1.0), u_absorption, smoothstep(0.08, 0.72, benDepth));
+  day = mix(day, mix(tinted, day, 0.03 + 0.72 * smoothstep(0.1, 0.92, benDepth)), ben.a);
+  night = mix(night, ben.rgb * mix(vec3(0.24, 0.34, 0.40), vec3(0.12, 0.20, 0.26), benDepth) + 0.36 * night, ben.a);
 #endif
 
   vec3 col = mix(night, day, u_day);
@@ -210,21 +224,51 @@ vec4 shade(vec2 p) {
 
   if (u_motes > 0.001) col = marineSnow(p, col, swDir, slopeSun, h0 + 1.2 * shaft);
 
-  float dayGain = mix(u_causticFloorDay.x, u_causticFloorDay.y, x);
-  float nightGain = mix(u_causticFloorNight.x, u_causticFloorNight.y, x);
+  float cDepth = clamp(x - liftNorm * 0.72, 0.0, 1.0);
+  float dayGain = mix(u_causticFloorDay.x, u_causticFloorDay.y, cDepth);
+  float nightGain = mix(u_causticFloorNight.x, u_causticFloorNight.y, cDepth);
   float floorGain = mix(nightGain, dayGain, u_day);
   if (floorGain > 0.001) {
     vec2 q = p;
+    float bLit = 1.0;
+    float bBoost = 1.0;
 #ifdef USE_BENTHOS
-    float lift = texture2D(u_benthosBump, p / u_bedView).r * u_tallest;
-    q += vec2(0.6, -0.8) * 0.8 * lift / 220.0;
+    // Drape caustics over benthic relief like stream.glsl's river stones: parallax height shift
+    // bends lines over coral plates & breaks them at tier edges, while height-gradient normals
+    // broaden & brighten lines on sunlit slopes and thin & dim them on shadowed faces.
+    float lift = liftNorm * u_tallest;
+    q += vec2(0.55, -0.75) * 0.85 * lift / 220.0;
+    float e = 2.4 / u_cell;
+    float hx1 = texture2D(u_benthosBump, (p + vec2(e, 0.0)) / u_bedView).r;
+    float hx0 = texture2D(u_benthosBump, (p - vec2(e, 0.0)) / u_bedView).r;
+    float hy1 = texture2D(u_benthosBump, (p + vec2(0.0, e)) / u_bedView).r;
+    float hy0 = texture2D(u_benthosBump, (p - vec2(0.0, e)) / u_bedView).r;
+    vec2 bSlope = 2.5 * vec2(hx1 - hx0, hy1 - hy0) / (2.0 * e);
+    vec3 bn = normalize(vec3(-0.048 * bSlope, 1.0));
+    vec3 bLight = normalize(vec3(-0.5, 0.5, 0.8));
+    bLit = clamp(dot(bn, bLight) / bLight.z, 0.32, 1.65);
+    bBoost = 1.0 + 0.32 * liftNorm;
 #endif
-    float cVal = 1.0 - smoothstep(u_causticWidth.x, u_causticWidth.y, cells(q * u_causticScale + u_causticOffset, u_time * u_causticSpeed));
+    vec2 cWidth = u_causticWidth * mix(0.72, 1.32, smoothstep(0.32, 1.65, bLit));
 #ifdef USE_SURF
-    float waveBoost = 0.15 + 0.09 * cos(s.th);
-    float caustic = cVal * waveBoost * floorGain;
+    // Passing surf waves refract the caustic web across the seabed & corals (stronger in deeper
+    // water columns, slightly less on tall coral tops for differential parallax) and act like
+    // travelling cylindrical lenses that swell & brighten filaments under crests and thin them in troughs.
+    vec2 wSlope = vec2(grad.x, -grad.y) / (1.0 + 0.5 * length(grad));
+    vec2 wDir = vec2(dS.x, -dS.y);
+    float wDirLen = length(wDir);
+    if (wDirLen > 1e-5) wDir /= wDirLen;
+    float colDepth = mix(0.7, 1.15, x) * (1.0 - 0.3 * liftNorm);
+    q += (wSlope * 0.07 + wDir * (0.02 * s.H * sin(s.th))) * colDepth;
+
+    float wFocus = clamp(s.shape * (0.45 + 0.55 * smoothstep(0.1, 1.0, s.H)), -1.0, 1.2);
+    cWidth *= mix(0.84, 1.24, smoothstep(-0.85, 1.05, wFocus));
+    float cVal = 1.0 - smoothstep(cWidth.x, cWidth.y, cells(q * u_causticScale + u_causticOffset, u_time * u_causticSpeed));
+    float waveBoost = (0.15 + 0.115 * max(wFocus, -0.6)) * (1.0 + 0.18 * smoothstep(0.2, 1.1, s.H));
+    float caustic = cVal * waveBoost * floorGain * bLit * bBoost;
 #else
-    float caustic = cVal * floorGain;
+    float cVal = 1.0 - smoothstep(cWidth.x, cWidth.y, cells(q * u_causticScale + u_causticOffset, u_time * u_causticSpeed));
+    float caustic = cVal * floorGain * bLit * bBoost;
 #endif
     col += mix(u_causticNight, u_causticDay, u_day) * caustic;
   }

@@ -331,10 +331,12 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
   const stx = shadows?.getContext('2d');
   const shapes = document.createElement('canvas');
   const htx = shapes.getContext('2d');
-  if (!midCanvas || !deepCanvas || !shadows || !mtx || !dtx || !stx || !htx) return;
+  const deepShapes = document.createElement('canvas');
+  const dhtx = deepShapes.getContext('2d');
+  if (!midCanvas || !deepCanvas || !shadows || !mtx || !dtx || !stx || !htx || !dhtx) return;
 
   const blurs = 'filter' in stx;
-  const SHADOW = { scale: blurs ? 0.5 : 0.2, blur: 3, alpha: 0.45 };
+  const SHADOW = { scale: blurs ? 0.5 : 0.2, blur: 3, deepBlur: 14, alpha: 0.45 };
   const grader = createColorGrader();
 
   let w = 0;
@@ -371,9 +373,10 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
       dtx.setTransform(fishDpr, 0, 0, fishDpr, 0, 0);
       deepWasShown = true;
     }
-    shadows.width = shapes.width = Math.max(1, Math.ceil(w * SHADOW.scale));
-    shadows.height = shapes.height = Math.max(1, Math.ceil(h * SHADOW.scale));
+    shadows.width = shapes.width = deepShapes.width = Math.max(1, Math.ceil(w * SHADOW.scale));
+    shadows.height = shapes.height = deepShapes.height = Math.max(1, Math.ceil(h * SHADOW.scale));
     htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
+    dhtx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
   };
   resize();
   window.addEventListener('resize', resize, { signal });
@@ -381,6 +384,7 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
 
   const byKey = new Map<number, BiomeFaunaState>();
   const STEP = 1000 / 60;
+  let deepShadowDirty = false;
   let last = performance.now();
 
   const frame = (now: number, steps = 1) => {
@@ -401,9 +405,14 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
     mtx.clearRect(0, 0, w, h);
     if (deepWasShown && deepAllocated) dtx.clearRect(0, 0, w, h);
     htx.clearRect(0, 0, w, h);
+    if (deepShadowDirty) {
+      dhtx.clearRect(0, 0, w, h);
+      deepShadowDirty = false;
+    }
 
     let deepUsed = false;
     let anyShadow = false;
+    let anyDeepShadow = false;
     let glintAlpha = 0;
     let deepGlintWeight = 0;
     let totalWeight = 0;
@@ -508,19 +517,41 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
         });
 
         // Unified blurred shadow silhouette offset by depth z & local bathymetry (skipped in bottomless water).
+        // Cross-fades smoothly from crisp near-bed shadows into wide diffused deep drop-off shadows.
         if (drawShadows) {
-          anyShadow = true;
           const off = world.shadowOffset(c.x, c.y, c.z);
-          htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, off.x * SHADOW.scale, off.y * SHADOW.scale);
-          c.species.rig.draw({
-            ctx: htx,
-            creature: c,
-            world,
-            grader,
-            shadowPass: true,
-            lift,
-            color: () => '#000',
-          });
+          const blurMul = off.blur ?? 1;
+          const deepMix = Math.max(0, Math.min(1, (blurMul - 1) / 2.8));
+          const shAlpha = entry.weight * shScale * (off.alpha ?? 1);
+          if (deepMix < 0.96) {
+            anyShadow = true;
+            htx.globalAlpha = shAlpha * (1 - deepMix);
+            htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, off.x * SHADOW.scale, off.y * SHADOW.scale);
+            c.species.rig.draw({
+              ctx: htx,
+              creature: c,
+              world,
+              grader,
+              shadowPass: true,
+              lift,
+              color: () => '#000',
+            });
+          }
+          if (deepMix > 0.04) {
+            anyDeepShadow = true;
+            deepShadowDirty = true;
+            dhtx.globalAlpha = shAlpha * deepMix;
+            dhtx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, off.x * SHADOW.scale, off.y * SHADOW.scale);
+            c.species.rig.draw({
+              ctx: dhtx,
+              creature: c,
+              world,
+              grader,
+              shadowPass: true,
+              lift,
+              color: () => '#000',
+            });
+          }
         }
       }
 
@@ -548,9 +579,10 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
       }
     }
 
-    mtx.globalAlpha = htx.globalAlpha = 1;
+    mtx.globalAlpha = htx.globalAlpha = dhtx.globalAlpha = 1;
     if (deepAllocated) dtx.globalAlpha = 1;
     htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
+    dhtx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
 
     deepCanvas.style.visibility = deepUsed ? '' : 'hidden';
     deepWasShown = deepUsed;
@@ -565,9 +597,15 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
 
     // Blurred shadow pass (skipped completely in bottomless pelagic biomes).
     stx.clearRect(0, 0, shadows.width, shadows.height);
-    if (anyShadow) {
-      if (blurs) stx.filter = `blur(${SHADOW.blur * SHADOW.scale}px)`;
-      stx.drawImage(shapes, 0, 0);
+    if (anyShadow || anyDeepShadow) {
+      if (anyShadow) {
+        if (blurs) stx.filter = `blur(${SHADOW.blur * SHADOW.scale}px)`;
+        stx.drawImage(shapes, 0, 0);
+      }
+      if (anyDeepShadow) {
+        if (blurs) stx.filter = `blur(${SHADOW.deepBlur * SHADOW.scale}px)`;
+        stx.drawImage(deepShapes, 0, 0);
+      }
       if (blurs) stx.filter = 'none';
       stx.globalCompositeOperation = 'source-in';
       stx.fillStyle = `rgba(0, 0, 0, ${SHADOW.alpha})`;

@@ -34,7 +34,7 @@ export const REEF_OPTICS = {
     { at: 0.0, color: [0.7, 0.86, 0.64] as const },
     { at: 0.35, color: [0.42, 0.87, 0.8] as const },
     { at: 0.7, color: [0.14, 0.62, 0.82] as const },
-    { at: 1.0, color: [0.08, 0.5, 0.76] as const },
+    { at: 1.0, color: [0.045, 0.34, 0.64] as const },
   ],
   nightRamp: [
     { at: 0, color: [0.027, 0.1, 0.14] as const },
@@ -68,16 +68,26 @@ const REEF_RAMP_TRANSITIONS = {
 export interface SurfBenthosOptions {
   /** Include 2D breaking-surf spray flecks & goo blur (default true; disable in kelp forests to keep WebGL rock surf without heavy spray particles). */
   spray?: boolean;
+  /** Time multiplier on surf wave propagation, spray, and water movement (default 1). */
+  waveSpeed?: number;
+  /** Offshore swell period range in seconds [min, max] (default [14, 18]). */
+  swellPeriod?: readonly [number, number];
+  /** Offshore swell height range in meters [min, max] (default [0.6, 1]). */
+  swellHeight?: readonly [number, number];
 }
 
 export function createSurfBenthosBiomeWith(opts: SurfBenthosOptions = {}) {
   const enableSpray = opts.spray !== false;
+  const waveSpeed = opts.waveSpeed ?? 1;
   return (ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstance => {
     const heading = Math.random() * Math.PI * 2;
     const dir: [number, number] = [Math.cos(heading), Math.sin(heading)];
     const seed: [number, number] = [Math.random() * 100, Math.random() * 100];
-    const composed = composeBenthos(spec.benthos, CELL);
-    const swell = placeReefSwell(dir);
+    const composed = composeBenthos(spec.benthos, CELL, {
+      ...spec.benthosLayout,
+      dir: spec.benthosLayout?.dir ?? dir,
+    });
+    const swell = placeReefSwell(dir, { period: opts.swellPeriod, height: opts.swellHeight });
 
     const frag = PRELUDE + '\n#define USE_SURF\n#define USE_BENTHOS\n' + SWELL + SURF_GLSL + WATER;
     const floorProg = cachedProgram(ctx.slots.floor.gl, frag, WATER_SHADER_UNIFORMS);
@@ -99,6 +109,23 @@ export function createSurfBenthosBiomeWith(opts: SurfBenthosOptions = {}) {
 
     const flecks = enableSpray ? createSpray(swell, () => grid, 0, false) : null;
 
+    const sampleEffDepth = (sx: number, sy: number): number => {
+      if (!heights) return 0.5;
+      const ix = Math.max(0, Math.min(heights.w - 1, Math.round(sx)));
+      const iy = Math.max(0, Math.min(heights.h - 1, Math.round(heights.h - stage.h + sy)));
+      const off = (iy * heights.w + ix) * 4;
+      const liftNorm = heights.data[off] / 255;
+      let bedNorm: number;
+      if (heights.data[off + 2] > 127) {
+        bedNorm = heights.data[off + 1] / 255;
+      } else {
+        const denom = Math.abs(dir[0]) * stage.w + Math.abs(dir[1]) * stage.h || 1;
+        const fy = stage.h - sy;
+        bedNorm = Math.max(0, Math.min(1, 0.5 - ((sx - 0.5 * stage.w) * dir[0] + (fy - 0.5 * stage.h) * dir[1]) / denom));
+      }
+      return Math.max(0.04, Math.min(1, bedNorm - liftNorm * 0.72));
+    };
+
   const world = createWaterWorld({
     optics: spec.optics,
     getSize: ctx.getSize,
@@ -106,6 +133,7 @@ export function createSurfBenthosBiomeWith(opts: SurfBenthosOptions = {}) {
     getDisturbances: ctx.getDisturbances,
     emitDisturbance: ctx.emitDisturbance,
     getHabitats: () => habitats,
+    shadowDepth: sampleEffDepth,
     depth: (x, y) => {
       if (!grid) return 6;
       const k = worldH() / stage.h;
@@ -121,14 +149,14 @@ export function createSurfBenthosBiomeWith(opts: SurfBenthosOptions = {}) {
     velocity: (x, y, z, t) => {
       if (!grid) return { vx: 0, vy: 0, curl: 0 };
       const k = worldH() / stage.h;
-      const a = surfAt(grid, swell, x * k, y * k, t);
+      const a = surfAt(grid, swell, x * k, y * k, t * waveSpeed);
       const amp = 14 * a.H * (0.28 + 0.72 * Math.cos(a.th)) * (1 - 0.55 * z);
       return { vx: a.dirX * amp, vy: a.dirY * amp, curl: 0 };
     },
     surface: (x, y, t) => {
       if (!grid) return { elevation: 0, foam: 0, phase: 0, dir: { x: dir[0], y: -dir[1] } };
       const k = worldH() / stage.h;
-      const a = surfAt(grid, swell, x * k, y * k, t);
+      const a = surfAt(grid, swell, x * k, y * k, t * waveSpeed);
       return { elevation: 0, foam: a.foam, phase: a.th, dir: { x: a.dirX, y: a.dirY } };
     },
   });
@@ -232,13 +260,14 @@ export function createSurfBenthosBiomeWith(opts: SurfBenthosOptions = {}) {
     resize,
     draw(slots: RenderSlots, t: number, dt: number, weight: number, day: number) {
       if (weight < 0.003) return;
-      drawLayer(slots.floor, floorProg, floorSurfTex, 0, slots.floorScale, t, weight, day);
-      drawLayer(slots.surface, surfProg, surfSurfTex, 1, slots.surfaceScale, t, weight, day);
+      const tSurf = t * waveSpeed;
+      drawLayer(slots.floor, floorProg, floorSurfTex, 0, slots.floorScale, tSurf, weight, day);
+      drawLayer(slots.surface, surfProg, surfSurfTex, 1, slots.surfaceScale, tSurf, weight, day);
       for (const fl of floraInstances) {
         fl.step(dt, t, world);
         fl.draw(slots, t, weight, day, world);
       }
-      if (flecks && flecks.draw(slots.particles, slots.sky, slots.goo?.ctx ?? null, t, weight, day)) {
+      if (flecks && flecks.draw(slots.particles, slots.sky, slots.goo?.ctx ?? null, tSurf, weight * 0.65, day)) {
         slots.markUsed('particles');
         slots.markUsed('sky');
         if (slots.goo) slots.markUsed('goo');
@@ -257,14 +286,24 @@ export function createSurfBenthosBiomeWith(opts: SurfBenthosOptions = {}) {
   };
 }
 
-export const createSurfBenthosBiome = createSurfBenthosBiomeWith({ spray: true });
+export const createSurfBenthosBiome = createSurfBenthosBiomeWith({
+  spray: true,
+  waveSpeed: 1.55,
+  swellPeriod: [9.5, 12.5],
+  swellHeight: [0.62, 0.92],
+});
 
 export const reefBiome = defineBiome({
   id: 'reef',
   optics: REEF_OPTICS,
   depthMode: 'directional',
   rampTransitions: REEF_RAMP_TRANSITIONS,
-  benthos: [benthos.shelfCoral()],
+  benthos: [
+    benthos.shelfCoral({ density: 0.85, smallPerLarge: 2 }),
+    benthos.staghornCoral({ density: 1.15 }),
+    benthos.tableCoral({ density: 1.1 }),
+  ],
+  benthosLayout: { profile: 'auto', density: 1, cohesion: 0.68 },
   fauna: [
     {
       species: species.damsel,

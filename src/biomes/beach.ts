@@ -156,10 +156,11 @@ function createBeachBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInstan
     getDisturbances: ctx.getDisturbances,
     emitDisturbance: ctx.emitDisturbance,
     depth: (x, y) => groundAt(flecks.grid, (x * worldH()) / stage.h, (y * worldH()) / stage.h).d,
-    shadowScale: (x, y) => {
+    shadowDepth: (x, y) => {
       const d = groundAt(flecks.grid, (x * worldH()) / stage.h, (y * worldH()) / stage.h).d;
-      return Math.min(1, 0.25 + 0.125 * Math.max(0, d));
+      return Math.max(0, Math.min(1, d / 11));
     },
+    shadowOptions: { minScale: 0.22, maxScale: 3.3, maxBlur: 3.6, deepFade: 0.44 },
     velocity: (x, y, z, t) => {
       const k = worldH() / stage.h;
       const a = surfAt(flecks.grid, surf, x * k, y * k, t);

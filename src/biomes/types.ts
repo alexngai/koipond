@@ -1,7 +1,7 @@
 // Declarative biome specification and runtime lifecycle contracts.
 import type { GLContext, GlintPassInput } from '../engine/gl';
 import type { WaterOptics, WaterWorld } from '../engine/world';
-import type { BenthicStamp } from '../benthos/types';
+import type { BenthicStamp, BenthosLayoutOptions } from '../benthos/types';
 import type { FaunaSpawnSpec } from '../fauna/types';
 import type { FloraSpec } from '../flora/types';
 import type { blobs } from '../water/goo';
@@ -67,6 +67,8 @@ export interface BiomeSpecInput {
   };
   /** Declarative list of seafloor benthic stamps (coral structures, rock outcrops, etc.). */
   benthos?: readonly BenthicStamp[];
+  /** Macro seafloor formation profile, density, and colony cohesion for benthos placement. */
+  benthosLayout?: BenthosLayoutOptions;
   /** Declarative list of dynamic swaying or floating flora (kelp forests, seagrass, lilies). */
   flora?: readonly FloraSpec[];
   /** Declarative list of fauna schools, residents, solitary cruisers, and timed visitors. */
@@ -88,6 +90,7 @@ export interface BiomeOverrides {
   depthMode?: 'directional' | 'noise';
   rampTransitions?: BiomeSpecInput['rampTransitions'];
   benthos?: readonly BenthicStamp[];
+  benthosLayout?: BenthosLayoutOptions;
   flora?: readonly FloraSpec[];
   fauna?: readonly FaunaSpawnSpec[];
   create?: BiomeSpecInput['create'];
@@ -143,6 +146,9 @@ export function defineBiome(input: BiomeSpecInput): BiomeSpec {
         depthMode: overrides.depthMode ?? input.depthMode,
         rampTransitions: overrides.rampTransitions ?? input.rampTransitions,
         benthos: overrides.benthos ?? benthos,
+        benthosLayout: overrides.benthosLayout
+          ? { ...input.benthosLayout, ...overrides.benthosLayout }
+          : input.benthosLayout,
         flora: overrides.flora ?? flora,
         fauna: overrides.fauna ? keepWading(fauna, overrides.fauna) : fauna,
         create: overrides.create ?? input.create,

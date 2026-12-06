@@ -28,7 +28,12 @@ export function createDefaultWaterBiome(ctx: BiomeCreateContext, spec: BiomeSpec
   const seed: [number, number] = [Math.random() * 100, Math.random() * 100];
 
   const hasBenthos = spec.benthos.length > 0;
-  const composed = hasBenthos ? composeBenthos(spec.benthos, CELL) : null;
+  const composed = hasBenthos
+    ? composeBenthos(spec.benthos, CELL, {
+        ...spec.benthosLayout,
+        dir: spec.benthosLayout?.dir ?? dir,
+      })
+    : null;
 
   const defines = [
     spec.depthMode === 'noise' ? '#define DEPTH_NOISE' : '',
@@ -48,6 +53,28 @@ export function createDefaultWaterBiome(ctx: BiomeCreateContext, spec: BiomeSpec
   let benthosHabitats: Habitat[] = [];
   let allHabitats: Habitat[] = [];
 
+  const sampleEffDepth = (sx: number, sy: number): number => {
+    if (heights) {
+      const ix = Math.max(0, Math.min(heights.w - 1, Math.round(sx)));
+      const iy = Math.max(0, Math.min(heights.h - 1, Math.round(heights.h - stage.h + sy)));
+      const off = (iy * heights.w + ix) * 4;
+      const liftNorm = heights.data[off] / 255;
+      if (heights.data[off + 2] > 127) {
+        return Math.max(0.04, Math.min(1, heights.data[off + 1] / 255 - liftNorm * 0.72));
+      }
+      if (spec.depthMode !== 'noise') {
+        const denom = Math.abs(dir[0]) * stage.w + Math.abs(dir[1]) * stage.h || 1;
+        const fy = stage.h - sy;
+        const lin = Math.max(0, Math.min(1, 0.5 - ((sx - 0.5 * stage.w) * dir[0] + (fy - 0.5 * stage.h) * dir[1]) / denom));
+        return Math.max(0.04, Math.min(1, lin - liftNorm * 0.72));
+      }
+      return Math.max(0.08, Math.min(1, 0.48 - liftNorm * 0.4));
+    }
+    const denom = Math.abs(dir[0]) * stage.w + Math.abs(dir[1]) * stage.h || 1;
+    const fy = stage.h - sy;
+    return Math.max(0, Math.min(1, 0.5 - ((sx - 0.5 * stage.w) * dir[0] + (fy - 0.5 * stage.h) * dir[1]) / denom));
+  };
+
   const world = createWaterWorld({
     optics: spec.optics,
     getSize: ctx.getSize,
@@ -55,6 +82,7 @@ export function createDefaultWaterBiome(ctx: BiomeCreateContext, spec: BiomeSpec
     getDisturbances: ctx.getDisturbances,
     emitDisturbance: ctx.emitDisturbance,
     getHabitats: () => allHabitats,
+    shadowDepth: hasBenthos || spec.depthMode !== 'noise' ? sampleEffDepth : undefined,
     relief: (x, y) => {
       if (!heights) return 0;
       const ix = Math.round(x);

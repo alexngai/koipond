@@ -9,10 +9,10 @@ import { defineBiome } from './types';
 
 export const KELP_FOREST_OPTICS = {
   dayRamp: [
-    { at: 0.0, color: [0.35, 0.64, 0.54] as const },
+    { at: 0.0, color: [0.38, 0.68, 0.56] as const },
     { at: 0.35, color: [0.16, 0.48, 0.46] as const },
-    { at: 0.7, color: [0.08, 0.31, 0.36] as const },
-    { at: 1.0, color: [0.045, 0.2, 0.28] as const },
+    { at: 0.7, color: [0.068, 0.28, 0.34] as const },
+    { at: 1.0, color: [0.024, 0.125, 0.20] as const },
   ],
   nightRamp: [
     { at: 0, color: [0.025, 0.085, 0.1] as const },
@@ -43,7 +43,13 @@ export const kelpForestBiome = defineBiome({
   optics: KELP_FOREST_OPTICS,
   depthMode: 'directional',
   rampTransitions: { lo: [0.0, 0.22, 0.62], hi: [0.36, 0.72, 1.0] },
-  benthos: [benthos.rockOutcrops({ density: 1.85, sizeRange: [0.2, 0.46] })],
+  benthos: [benthos.rockOutcrops({ density: 1.55, sizeRange: [0.22, 0.48] })],
+  benthosLayout: {
+    profile: ['shelf-dropoff', 'channel-ridges', 'patch-bommies'],
+    density: 1,
+    cohesion: 0.66,
+    reefBase: true,
+  },
   flora: [
     flora.seagrass({ density: 0.9 }),
     flora.kelpForest({ anchorOn: 'outcrop', stalksPerCluster: [7, 11], reach: [230, 395], stalkLength: 1.5, tension: 0.22 }),

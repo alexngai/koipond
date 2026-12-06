@@ -167,7 +167,8 @@ function createStreamBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInsta
     getHabitats: () => habitats,
     getFlowMeta: () => flowMeta,
     depth: (x, y) => 0.4 + 2.6 * depthFast(stones, pools, x / CELL, (stage.h - y) / CELL),
-    shadowScale: (x, y) => 0.25 + 0.75 * depthFast(stones, pools, x / CELL, (stage.h - y) / CELL),
+    shadowDepth: (x, y) => depthFast(stones, pools, x / CELL, (stage.h - y) / CELL),
+    shadowOptions: { minScale: 0.24, maxScale: 1.7, maxBlur: 2.1, deepFade: 0.24 },
     velocity: (x, y, z, t) => {
       const cx = x / CELL;
       const cy = (stage.h - y) / CELL;
