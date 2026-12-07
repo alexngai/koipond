@@ -53,10 +53,10 @@ def icons():
 
 SHOTS = [
     ('1-pond-day', 'scene=pond&time=day'),
-    ('2-reef-day', 'scene=ocean&time=day'),
-    ('3-stream-day', 'scene=stream&time=day'),
-    ('4-pond-night', 'scene=pond&time=night'),
-    ('5-reef-night', 'scene=ocean&time=night&search=0'),
+    ('2-stream-day', 'scene=stream&time=day'),
+    ('3-reef-day', 'scene=ocean&time=day'),
+    ('4-kelp-day', 'scene=kelp-forest&time=day'),
+    ('5-pelagic-night', 'scene=pelagic&time=night&search=0'),
 ]
 
 
@@ -67,15 +67,18 @@ def foam(path):
 
 
 def screenshots(base):
-    os.makedirs(os.path.join(STORE, 'screenshots'), exist_ok=True)
+    shot_dir = os.path.join(STORE, 'screenshots')
+    os.makedirs(shot_dir, exist_ok=True)
+    for existing in os.listdir(shot_dir):
+        if existing.endswith('.png'):
+            os.remove(os.path.join(shot_dir, existing))
     for name, query in SHOTS:
-        # Each visit lays the stream out afresh, sometimes with its foam all over the middle: take a few
-        # and keep the clearest. (The other scenes need just the one.)
-        tries = [os.path.join(PROFILE, f'{name}-{k}.png') for k in range(6 if 'stream' in query else 1)]
+        # Each visit lays the stream out afresh: take a few and keep the cleanest composition.
+        tries = [os.path.join(PROFILE, f'{name}-{k}.png') for k in range(3 if 'stream' in query else 1)]
         for t in tries:
             shoot(f'{base}?{query}', t, 1280, 800, wait_ms=6000, hour=21 if 'night' in query else 10)
         best = min(tries, key=foam)
-        Image.open(best).convert('RGB').save(os.path.join(STORE, 'screenshots', name + '.png'))  # plain RGB, as the store wants
+        Image.open(best).convert('RGB').save(os.path.join(shot_dir, name + '.png'))  # plain RGB, as the store wants
 
 
 def promo(base):

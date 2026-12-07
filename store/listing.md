@@ -1,40 +1,44 @@
-# Chrome Web Store listing: Koi Pond Simulator 1.0.0
+# Chrome Web Store listing: Koi Pond Simulator 1.1.0
 
 Everything the Developer Dashboard asks for, ready to paste. The package is
 `release/koi-pond-simulator-<version>.zip` (`npm run zip`); the images are in this folder
 (`npm run store` renders them again).
 
-## Replacing the 2019 listing
+## Updating the listing
 
-Version 1.0.0 is a rebuild of the old Manifest V2 *Koi Pond Simulator* (0.0.1), which Chrome took
-down when it dropped Manifest V2. To keep the same listing, its users and its ID: open that item in
-the [Developer Dashboard](https://chrome.google.com/webstore/devconsole), **Package → Upload new
-package**, pick the zip, update the tabs below, and **Submit for review**. (The version only has to
-be higher than 0.0.1. If the old item was deleted rather than taken down, add a new item instead.)
+Open the item in the [Developer Dashboard](https://chrome.google.com/webstore/devconsole),
+**Package → Upload new package**, pick `release/koi-pond-simulator-1.1.0.zip`, update the tabs
+below, and **Submit for review**.
 
 ## Store listing tab
 
 **Name** (from the manifest): Koi Pond Simulator
 
 **Summary** (from the manifest, 132 characters at most):
-A living koi pond on every new tab, or a coral reef or mountain stream, by day or night. Optional clock and search.
+Living water scenes on every new tab: koi pond, stream, river, reef, kelp forest, open ocean, or beach, day or night.
 
 **Description**:
 
 ```
-Open a new tab onto water. Koi Pond Simulator turns Chrome's new tab page into a living scene to glance at between tasks.
+Open a new tab onto water. Koi Pond Simulator turns Chrome's new tab page into a living, procedurally generated water scene to glance at between tasks.
 
-• Koi pond: koi with procedurally patterned bodies in a dozen classic varieties (kohaku, sanke, showa, ogon and more), gliding under water lilies while light rain rings the surface.
-• Coral reef: a school of reef fish, and the odd predator, over soft cascading shelf coral under shimmering foam.
-• Mountain stream: salmon holding in the current behind boulders, with maple leaves and foam carried downstream.
+Seven curated scenes, each laid out fresh on every tab or with a click of the reroll button:
 
-Every scene has a day and a night palette. Let it follow your clock (with day and night times you can set), or pick one. The fish swim away from your cursor.
+• Koi pond: procedurally patterned koi in a dozen classic varieties (kohaku, sanke, showa, ogon and more) gliding beneath water lilies as light rain rings the surface.
+• Woodland stream: a mossy forest ravine with braided channels, curved cascades, fallen mossy logs, overhanging vine-maple boughs, floating maple leaves, and salmon navigating around boulders.
+• Mountain river: a broad pebble riverbed with salmon holding in the current behind smooth boulders as foam and maple leaves drift downstream.
+• Coral reef: structured reef ecosystems with shelf coral, staghorn, brain coral, and seagrass, inhabited by schooling reef fish, resident damselfish, sea turtles, rays, and patrolling reef sharks.
+• Kelp forest: tall swaying golden kelp canopies anchored on rocky ledges with garibaldi, leopard sharks, and coastal fish weaving through the fronds.
+• Open ocean (Pelagic): deep-blue sunlit swells where striped marlin herd schools of fish into swirling bait balls, alongside mobula rays and gliding whale sharks.
+• Beach: translucent surf washing smoothly over wet sand and coastal granite crags with patrolling shallow-water fish.
+
+Every scene has a day and a night palette. Let it follow your clock (with day and night times you can set), or pick one. Fish react to and swim away from your cursor.
 
 An optional clock and search box (it searches with your default search engine). Your settings sync between your computers through your Chrome account.
 
 No accounts, no ads, no tracking: the extension collects no data and makes no network requests of its own.
 
-New in 1.0: rebuilt from scratch, with three scenes, day and night, a clock, search and settings.
+New in 1.1: expanded from 3 to 7 scenes — adding Woodland Stream, Kelp Forest, Open Ocean (Pelagic), Mountain River, and Beach — plus richer structured coral reefs, new marine wildlife, and a quick layout reroll button.
 ```
 
 **Category**: Fun (or Art & Design, whichever the dashboard offers)
@@ -44,7 +48,7 @@ New in 1.0: rebuilt from scratch, with three scenes, day and night, a clock, sea
 **Graphic assets**:
 
 - Store icon: from the package (`public/icons/icon128.png`)
-- Screenshots (1280x800): `screenshots/1-pond-day.png` … `screenshots/5-reef-night.png`
+- Screenshots (1280x800, max 5): `screenshots/1-pond-day.png`, `screenshots/2-stream-day.png`, `screenshots/3-reef-day.png`, `screenshots/4-kelp-day.png`, `screenshots/5-pelagic-night.png`
 - Small promo tile (440x280): `promo-440x280.png`
 
 ## Privacy practices tab
@@ -52,7 +56,7 @@ New in 1.0: rebuilt from scratch, with three scenes, day and night, a clock, sea
 **Single purpose**:
 
 ```
-Replaces the new tab page with an animated water scene (a koi pond, coral reef or mountain stream), with an optional clock and search box.
+Replaces the new tab page with an animated water scene (koi pond, woodland stream, mountain river, coral reef, kelp forest, open ocean, or beach), with an optional clock and search box.
 ```
 
 **Permission justification**:

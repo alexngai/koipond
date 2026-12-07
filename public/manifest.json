@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Koi Pond Simulator",
-  "description": "Living water scenes on every new tab: koi pond, woodland stream, mountain river, coral reef, kelp forest, open ocean, or beach, by day or night.",
+  "description": "Living water scenes on every new tab: koi pond, stream, river, reef, kelp forest, open ocean, or beach, day or night.",
   "version": "1.1.0",
   "minimum_chrome_version": "105",
   "icons": {
