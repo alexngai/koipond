@@ -222,7 +222,7 @@ export const behaviors = {
           c.state.appetite = appetite;
           c.state.lit = Math.max(0, lit - 0.4 * ctx.dt);
           if (appetite < 1 && !joining) return;
-          [c.state.hunt, c.state.timer, c.state.appetite, c.state.since] = ['circle', rand(1, every[1]), 1, ctx.nowMs];
+          [c.state.hunt, c.state.timer, c.state.appetite, c.state.since] = ['circle', rand(1, every[1]), rand(1, 2), ctx.nowMs];
         }
         // Spent, it gives up and roams off (finishing any strike first).
         c.state.appetite = (c.state.appetite as number) - ctx.dt / tire;
