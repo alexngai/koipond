@@ -1,6 +1,7 @@
 // Built-in curated biomes registry.
 import { reefBiome } from './reef';
-import { streamBiome } from './stream';
+import { riverBiome } from './stream';
+import { streamBiome } from './forestStream';
 import { pondBiome } from './pond';
 import { beachBiome } from './beach';
 import { kelpForestBiome } from './kelpForest';
@@ -9,6 +10,7 @@ import type { BiomeSpec } from './types';
 
 export const biomes = {
   reef: reefBiome,
+  river: riverBiome,
   stream: streamBiome,
   pond: pondBiome,
   beach: beachBiome,
@@ -16,13 +18,16 @@ export const biomes = {
   pelagic: pelagicBiome,
 } as const;
 
-export type BuiltInScene = 'reef' | 'stream' | 'pond' | 'beach' | 'kelp-forest' | 'pelagic';
-export const BUILT_IN_SCENES: readonly BuiltInScene[] = ['reef', 'stream', 'pond', 'beach', 'kelp-forest', 'pelagic'];
+export type BuiltInScene = 'reef' | 'river' | 'stream' | 'pond' | 'beach' | 'kelp-forest' | 'pelagic';
+export const BUILT_IN_SCENES: readonly BuiltInScene[] = ['reef', 'river', 'stream', 'pond', 'beach', 'kelp-forest', 'pelagic'];
 
 const SCENE_MAP: Record<string, BiomeSpec> = {
   ocean: reefBiome,
   reef: reefBiome,
+  river: riverBiome,
   stream: streamBiome,
+  forestStream: streamBiome,
+  'forest-stream': streamBiome,
   pond: pondBiome,
   beach: beachBiome,
   kelpForest: kelpForestBiome,
@@ -32,6 +37,6 @@ const SCENE_MAP: Record<string, BiomeSpec> = {
 
 export function resolveBiome(scene?: string): BiomeSpec {
   if (scene && scene in SCENE_MAP) return SCENE_MAP[scene];
-  const classic = [reefBiome, streamBiome, pondBiome, beachBiome];
+  const classic = [reefBiome, streamBiome, riverBiome, pondBiome, beachBiome];
   return classic[Math.floor(Math.random() * classic.length)];
 }

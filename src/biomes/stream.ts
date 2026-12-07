@@ -293,8 +293,8 @@ function createStreamBiome(ctx: BiomeCreateContext, spec: BiomeSpec): BiomeInsta
   };
 }
 
-export const streamBiome = defineBiome({
-  id: 'stream',
+export const riverBiome = defineBiome({
+  id: 'river',
   optics: STREAM_OPTICS,
   fauna: [{ species: species.salmon, mode: 'school', density: { divisor: 90000, min: 6, max: 16 } }],
   create: createStreamBiome,

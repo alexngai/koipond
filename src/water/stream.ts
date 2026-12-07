@@ -3,7 +3,7 @@
 // the other), and the bubbles riding that current, on the surface and under it, and the leaves
 // floating on it. Positions are in
 // cells (CELL CSS px each), y up from the window's bottom edge, as in the shader.
-import { stage } from './stage';
+import { stage } from './stage.ts';
 
 export const MAX_STONES = 32; // matches stream.glsl
 export const MAX_POOLS = 16; // matches stream.glsl
@@ -366,7 +366,7 @@ export function bubbles(canvas: HTMLCanvasElement, below: HTMLCanvasElement, sto
 
 // A flat maple leaf, about 1.6 units across and centred on (0, 0), stem down: five plain pointed
 // lobes, every leaf a little different.
-function mapleLeaf(): Path2D {
+export function mapleLeaf(): Path2D {
   const p = new Path2D();
   const jig = (k: number) => 1 + k * (Math.random() - 0.5);
   const to = (deg: number, r: number) => {

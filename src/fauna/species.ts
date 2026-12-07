@@ -115,6 +115,7 @@ export const salmon = defineSpecies({
   behaviors: [
     behaviors.flock({ personalSpace: 45, flockDistance: 2500, matchVelFactor: 10, separationScale: 0.6 }),
     behaviors.flee({ pointerScale: 20 }),
+    behaviors.keepDepth(),
     behaviors.streamSwim(),
   ],
 });
@@ -446,6 +447,7 @@ export const stripedMarlin = defineSpecies({
   momentum: 0.3,
   angMomentum: 0.07,
   maxAccel: 0.9,
+  steerMemory: 0.85,
   cruise: 0.3,
   glow: 1.5,
   computePeriod: (size, _grown, pace) => 15 * size * pace,

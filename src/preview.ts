@@ -19,7 +19,7 @@ import {
   type WaterOptics,
 } from './index';
 
-type PresetKey = 'kelp-forest' | 'reef' | 'pelagic' | 'pond' | 'stream' | 'beach';
+type PresetKey = 'kelp-forest' | 'reef' | 'pelagic' | 'pond' | 'river' | 'stream' | 'beach';
 type BenthosKey = 'rock' | 'shelf' | 'staghorn' | 'table';
 type FloraKey = 'kelp' | 'seagrass' | 'lilies';
 type FaunaKey =
@@ -127,6 +127,18 @@ const PRESETS: readonly PresetConfig[] = [
     glints: 0.25,
   },
   {
+    key: 'river',
+    label: 'River',
+    base: biomes.river,
+    baseName: 'biomes.river',
+    supportsBenthos: false,
+    benthos: [],
+    flora: [],
+    fauna: ['salmon'],
+    schoolSize: 0,
+    glints: 0.4,
+  },
+  {
     key: 'stream',
     label: 'Stream',
     base: biomes.stream,
@@ -136,7 +148,7 @@ const PRESETS: readonly PresetConfig[] = [
     flora: [],
     fauna: ['salmon'],
     schoolSize: 0,
-    glints: 0.4,
+    glints: 0.42,
   },
   {
     key: 'beach',
@@ -399,7 +411,7 @@ function buildActiveBiome(): BiomeSpec {
   const fList: FloraSpec[] = [];
   if (state.flora.has('seagrass')) fList.push(flora.seagrass({ density: 0.9 }));
   if (state.flora.has('kelp')) {
-    const anchorOn = state.benthos.has('rock') ? 'outcrop' : state.preset === 'stream' ? 'lee' : 'outcrop';
+    const anchorOn = state.benthos.has('rock') ? 'outcrop' : state.preset === 'river' || state.preset === 'stream' ? 'lee' : 'outcrop';
     const stalkLength = +(state.kelpReach / 310).toFixed(2);
     fList.push(
       flora.kelpForest({

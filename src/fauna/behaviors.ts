@@ -25,11 +25,14 @@ function steerVelocity(c: Creature, want: Vec2, turn: number, ease: number) {
 }
 
 /** Smooth minimum of real water depth and rounded screen edges (so edge corners push back to sea). */
-export function effectiveSeaDepth(c: Creature, x: number, y: number, ctx: BehaviorContext): number {
+export function effectiveSeaDepth(_c: Creature, x: number, y: number, ctx: BehaviorContext): number {
+  const d = ctx.world.depth(x, y);
+  // Bounded channels with custom wrapBounds keep open upstream/downstream screen edges:
+  // only the real land banks (negative/shallow depth) repel fauna.
+  if (ctx.world.wrapBounds) return d;
   const [w, h, round] = [ctx.width, ctx.height, 150];
   const [dx, dy] = [Math.min(x, w - x), Math.min(y, h - y)];
   const edge = (dx < round && dy < round ? round - Math.hypot(round - dx, round - dy) : Math.min(dx, dy)) / 30;
-  const d = ctx.world.depth(x, y);
   const k = Math.max(1 - Math.abs(d - edge), 0);
   return Math.min(d, edge) - 0.25 * k * k;
 }
@@ -219,12 +222,13 @@ export const behaviors = {
           c.state.appetite = appetite;
           c.state.lit = Math.max(0, lit - 0.4 * ctx.dt);
           if (appetite < 1 && !joining) return;
-          [c.state.hunt, c.state.timer, c.state.appetite, c.state.since] = ['circle', rand(1, every[1]), 1, ctx.nowMs];
+          [c.state.hunt, c.state.timer, c.state.appetite, c.state.since] = ['circle', rand(1, every[1]), rand(1, 2), ctx.nowMs];
         }
         // Spent, it gives up and roams off (finishing any strike first).
         c.state.appetite = (c.state.appetite as number) - ctx.dt / tire;
         if ((c.state.appetite as number) <= 0 && c.state.hunt === 'circle') {
           c.state.hunt = 'roam';
+          c.state.appetite = 0;
           return;
         }
         // The ball it's on: followed from where it was (the prey round its last middle, twice over, so it
@@ -442,20 +446,22 @@ export const behaviors = {
         if (!flowMeta.strength) return;
         const resting = Math.sin(ctx.nowMs / 5000 + c.x / 1500 + c.y / 1900 + HOLD_PHASE) > 0.15 && !c.alarmed;
         c.hold += ((resting ? 1 : 0) - c.hold) * 0.04;
+        const localDown = flowMeta.downstreamAt ? flowMeta.downstreamAt(c.x, c.y) : flowMeta.downstream;
         let lee: Vec2 | null = null;
         let best = 320;
         for (const r of ctx.world.habitats) {
           if (r.kind !== leeKind) continue;
           const d = dist(c, r);
           if (d < r.r + 30) c.v = add(c.v, mul(norm(sub(c, r)), 0.25 * (1 - d / (r.r + 30)) * c.speed));
-          const spot = add(r, mul(flowMeta.downstream, 1.6 * r.r));
-          const ahead = -dot(sub(spot, c), flowMeta.downstream);
+          const rDown = flowMeta.downstreamAt ? flowMeta.downstreamAt(r.x, r.y) : flowMeta.downstream;
+          const spot = add(r, mul(rDown, 1.6 * r.r));
+          const ahead = -dot(sub(spot, c), localDown);
           if (dist(c, spot) < best && ahead > -40) {
             best = dist(c, spot);
             lee = spot;
           }
         }
-        const upstream = mul(flowMeta.downstream, -0.8 * c.speed);
+        const upstream = mul(localDown, -0.8 * c.speed);
         const toLee = lee && sub(lee, c);
         const stay = toLee ? mul(norm(toLee), Math.min(c.speed, 0.02 * mag(toLee))) : mul(c.v, 0.1);
         c.v = lerpV(c.v, lerpV(upstream, stay, c.hold), 0.08 * flowMeta.strength);

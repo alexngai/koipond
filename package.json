@@ -1,7 +1,7 @@
 {
   "name": "koipond-sim",
-  "version": "0.2.3",
-  "description": "Living water scenes behind a web page: a coral reef, a mountain stream, a koi pond or a beach, by day or by night, with fish that swim away from the cursor. WebGL, no dependencies.",
+  "version": "0.2.4",
+  "description": "Living water scenes behind a web page: coral reef, kelp forest, open ocean, woodland stream, mountain river, koi pond, or beach, by day or night, with fish that swim away from the cursor. WebGL, no dependencies.",
   "keywords": [
     "koi",
     "pond",
@@ -39,7 +39,7 @@
     "build": "tsc && vite build",
     "build:pages": "tsc && vite build --mode pages",
     "preview": "vite preview",
-    "test": "node --test src/time.test.ts src/engine/world.test.ts src/fauna/fauna.test.ts src/benthos/benthos.test.ts src/flora/flora.test.ts",
+    "test": "node --test src/time.test.ts src/engine/world.test.ts src/fauna/fauna.test.ts src/benthos/benthos.test.ts src/flora/flora.test.ts src/water/forestTerrain.test.ts",
     "zip": "npm run build && mkdir -p release && cd dist && zip -qr ../release/koi-pond-simulator-$(node -p \"require('../public/manifest.json').version\").zip . && echo release/koi-pond-simulator-$(node -p \"require('../public/manifest.json').version\").zip",
     "store": "npm run build && python3 store/render.py",
     "build:lib": "vite build --mode lib && tsc -p tsconfig.lib.json",
