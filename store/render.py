@@ -57,6 +57,7 @@ SHOTS = [
     ('3-reef-day', 'scene=ocean&time=day'),
     ('4-kelp-day', 'scene=kelp-forest&time=day'),
     ('5-pelagic-day', 'scene=pelagic&time=day&search=0'),
+    ('6-beach-day', 'scene=beach&time=day'),
 ]
 
 
