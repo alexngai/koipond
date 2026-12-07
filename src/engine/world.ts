@@ -169,9 +169,19 @@ export interface WaterWorld {
   readonly flowMeta: {
     strength: number;
     downstream: Vec2;
+    /** Optional spatially-varying local downstream unit vector (e.g. meandering channels). */
+    downstreamAt?: (x: number, y: number) => Vec2;
     speed: number;
     brisk: number;
   };
+  /**
+   * Optional channel-aware wraparound for bounded flowing biomes (e.g. forest stream):
+   * given stage `(x, y)` and off-screen `margin`, returns a translation `{ x, y }` (and optional
+   * heading rotation `rotate` in rad) to re-enter through the opposite open channel mouth, or
+   * `null` when still inside bounds.
+   * When present, shoreline `wade` avoidance respects `depth()` without blocking open screen edges.
+   */
+  readonly wrapBounds?: (x: number, y: number, margin: number) => (Vec2 & { rotate?: number }) | null;
 
   readonly habitats: readonly Habitat[];
   readonly disturbances: readonly Disturbance[];
@@ -308,6 +318,7 @@ export interface WorldProviders {
   surface?: (x: number, y: number, t: number) => SurfaceSample;
   refractsFauna?: boolean;
   getFlowMeta?: () => WaterWorld['flowMeta'];
+  wrapBounds?: (x: number, y: number, margin: number) => (Vec2 & { rotate?: number }) | null;
   getHabitats?: () => readonly Habitat[];
   getDisturbances?: () => readonly Disturbance[];
   emitDisturbance?: (d: Disturbance) => void;
@@ -347,6 +358,7 @@ export function createWaterWorld(p: WorldProviders): WaterWorld {
     get flowMeta() {
       return p.getFlowMeta?.() ?? DEFAULT_FLOW_META;
     },
+    wrapBounds: p.wrapBounds,
     get habitats() {
       return p.getHabitats?.() ?? [];
     },

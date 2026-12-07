@@ -67,7 +67,7 @@ pond?.destroy();           // stops it and takes its layers off the page
 It needs a browser (a bundler, or a `<script type="module">`); importing it on a server is fine,
 creating a pond there is not. Options, all optional:
 
-- `scene`: `'reef'`, `'stream'`, `'pond'`, `'beach'`, `'kelp-forest'` or `'pelagic'` (`SCENES` lists
+- `scene`: `'reef'`, `'river'`, `'stream'`, `'pond'`, `'beach'`, `'kelp-forest'` or `'pelagic'` (`SCENES` lists
   them). One at random unless `scene` or `biome` is given.
 - `biome`: a custom or extended `BiomeSpec` (takes precedence over `scene`).
 - `time`: `'day'` (unless given) or `'night'`.

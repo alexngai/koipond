@@ -222,6 +222,14 @@ legend {
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.03);
 }
+.pills.pills-wrap {
+  flex-wrap: wrap;
+  width: 100%;
+  box-sizing: border-box;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 14px;
+}
 .pills label {
   display: flex;
   align-items: center;

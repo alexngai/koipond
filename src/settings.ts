@@ -3,7 +3,7 @@
 import type { Time } from './engine/world';
 
 // Stored scene keys (extension settings historically store 'ocean' for the reef scene).
-export const STORED_SCENES = ['ocean', 'stream', 'pond', 'beach'] as const;
+export const STORED_SCENES = ['ocean', 'kelp-forest', 'pelagic', 'pond', 'stream', 'river', 'beach'] as const;
 export type StoredScene = (typeof STORED_SCENES)[number];
 
 export type Settings = {

@@ -115,6 +115,7 @@ export const salmon = defineSpecies({
   behaviors: [
     behaviors.flock({ personalSpace: 45, flockDistance: 2500, matchVelFactor: 10, separationScale: 0.6 }),
     behaviors.flee({ pointerScale: 20 }),
+    behaviors.keepDepth(),
     behaviors.streamSwim(),
   ],
 });

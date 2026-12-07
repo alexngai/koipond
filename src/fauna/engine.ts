@@ -107,6 +107,10 @@ function findWetSpot(world: WaterWorld, w: number, h: number, wade: number): Vec
     const p = { x: rand(40, w - 40), y: rand(40, h - 40) };
     if (world.depth(p.x, p.y) > wade + 1.5) return p;
   }
+  for (let k = 0; k < 200; k++) {
+    const p = { x: rand(24, w - 24), y: rand(24, h - 24) };
+    if (world.depth(p.x, p.y) > wade + 0.35) return p;
+  }
   return null;
 }
 
@@ -304,18 +308,32 @@ export function stepCreature(c: Creature, ctx: BehaviorContext) {
     }
   }
 
-  // Wrap around off-screen edges for non-wade, non-homed, non-visitor creatures.
-  if (!c.wade && !c.homed && !c.visitor) {
+  // Wrap around off-screen edges: either via biome's channel-aware wrapBounds (even when wading
+  // between land banks) or via rectangular screen wrap for open-water non-wade creatures.
+  if (!c.homed && !c.visitor) {
     const out = MARGIN + c.species.rig.bodyLength(c) * 2 + 3 * c.size;
-    const jump = { x: 0, y: 0 };
-    if (c.x > ctx.width + out) jump.x = -(ctx.width + 2 * out);
-    else if (c.x < -out) jump.x = ctx.width + 2 * out;
-    if (c.y > ctx.height + out) jump.y = -(ctx.height + 2 * out);
-    else if (c.y < -out) jump.y = ctx.height + 2 * out;
-    if (jump.x || jump.y) {
-      c.x += jump.x;
-      c.y += jump.y;
-      c.species.rig.translate(c, jump);
+    if (ctx.world.wrapBounds) {
+      const jump = ctx.world.wrapBounds(c.x, c.y, out);
+      if (jump && (jump.x || jump.y)) {
+        c.x += jump.x;
+        c.y += jump.y;
+        c.species.rig.translate(c, jump);
+        if (jump.rotate) {
+          c.heading = rotate(c.heading, jump.rotate);
+          c.v = rotate(c.v, jump.rotate);
+        }
+      }
+    } else if (!c.wade) {
+      const jump = { x: 0, y: 0 };
+      if (c.x > ctx.width + out) jump.x = -(ctx.width + 2 * out);
+      else if (c.x < -out) jump.x = ctx.width + 2 * out;
+      if (c.y > ctx.height + out) jump.y = -(ctx.height + 2 * out);
+      else if (c.y < -out) jump.y = ctx.height + 2 * out;
+      if (jump.x || jump.y) {
+        c.x += jump.x;
+        c.y += jump.y;
+        c.species.rig.translate(c, jump);
+      }
     }
   }
 
