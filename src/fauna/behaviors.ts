@@ -228,6 +228,7 @@ export const behaviors = {
         c.state.appetite = (c.state.appetite as number) - ctx.dt / tire;
         if ((c.state.appetite as number) <= 0 && c.state.hunt === 'circle') {
           c.state.hunt = 'roam';
+          c.state.appetite = 0;
           return;
         }
         // The ball it's on: followed from where it was (the prey round its last middle, twice over, so it

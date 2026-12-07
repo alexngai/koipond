@@ -129,3 +129,47 @@ test('every species draws the same markings frame to frame (no per-frame randomn
     assert.deepEqual(b.calls, a.calls, `${sp.id} markings stay put`);
   }
 });
+
+test('stripedMarlin recovers from pointer flee and resumes hunting bait balls (no permanent sprint)', () => {
+  const world = makeWorld();
+  const marlin = createCreature(species.stripedMarlin, 400, 400, { heading: { x: 1, y: 0 } });
+  const prey = Array.from({ length: 12 }, (_, i) =>
+    createCreature(species.reefFish, 650 + (i % 4) * 18, 380 + Math.floor(i / 4) * 18),
+  );
+  const all = [marlin, ...prey];
+  // Startle the marlin with a nearby cursor for 15 frames.
+  for (let step = 0; step < 15; step++) {
+    stepCreature(marlin, {
+      world,
+      all,
+      selfIndex: 0,
+      pointer: { x: marlin.x + 50, y: marlin.y },
+      dt: 1 / 60,
+      nowMs: 1000 + step * 16.67,
+      width: 1200,
+      height: 800,
+      emitRing: () => {},
+    });
+  }
+  assert.ok(Math.hypot(marlin.acc.x, marlin.acc.y) > 0.2, 'pointer flee accelerates marlin');
+
+  // Remove the cursor and step forward: flee acceleration must decay so hunting regains control.
+  marlin.state.appetite = 1;
+  marlin.state.hunt = 'circle';
+  for (let step = 0; step < 60; step++) {
+    stepCreature(marlin, {
+      world,
+      all,
+      selfIndex: 0,
+      pointer: null,
+      dt: 1 / 60,
+      nowMs: 2000 + step * 16.67,
+      width: 1200,
+      height: 800,
+      emitRing: () => {},
+    });
+  }
+  const residualAcc = Math.hypot(marlin.acc.x, marlin.acc.y);
+  assert.ok(residualAcc < 0.01, `flee acceleration must decay instead of locking marlin in sprint (got ${residualAcc.toFixed(4)})`);
+  assert.ok((marlin.state.lit as number) > 0.5, 'marlin lights up and resumes hunting the bait ball');
+});
