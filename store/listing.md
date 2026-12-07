@@ -48,7 +48,7 @@ New in 1.1: expanded from 3 to 7 scenes — adding Woodland Stream, Kelp Forest,
 **Graphic assets**:
 
 - Store icon: from the package (`public/icons/icon128.png`)
-- Screenshots (1280x800, max 5): `screenshots/1-pond-day.png`, `screenshots/2-stream-day.png`, `screenshots/3-reef-day.png`, `screenshots/4-kelp-day.png`, `screenshots/5-pelagic-night.png`
+- Screenshots (1280x800, max 5): `screenshots/1-pond-day.png`, `screenshots/2-stream-day.png`, `screenshots/3-reef-day.png`, `screenshots/4-kelp-day.png`, `screenshots/5-pelagic-day.png`
 - Small promo tile (440x280): `promo-440x280.png`
 
 ## Privacy practices tab

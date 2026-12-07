@@ -56,7 +56,7 @@ SHOTS = [
     ('2-stream-day', 'scene=stream&time=day'),
     ('3-reef-day', 'scene=ocean&time=day'),
     ('4-kelp-day', 'scene=kelp-forest&time=day'),
-    ('5-pelagic-night', 'scene=pelagic&time=night&search=0'),
+    ('5-pelagic-day', 'scene=pelagic&time=day&search=0'),
 ]
 
 
@@ -74,9 +74,10 @@ def screenshots(base):
             os.remove(os.path.join(shot_dir, existing))
     for name, query in SHOTS:
         # Each visit lays the stream out afresh: take a few and keep the cleanest composition.
+        wait = 18000 if 'pelagic' in query else 6000
         tries = [os.path.join(PROFILE, f'{name}-{k}.png') for k in range(3 if 'stream' in query else 1)]
         for t in tries:
-            shoot(f'{base}?{query}', t, 1280, 800, wait_ms=6000, hour=21 if 'night' in query else 10)
+            shoot(f'{base}?{query}', t, 1280, 800, wait_ms=wait, hour=21 if 'night' in query else 10)
         best = min(tries, key=foam)
         Image.open(best).convert('RGB').save(os.path.join(shot_dir, name + '.png'))  # plain RGB, as the store wants
 
