@@ -22,11 +22,20 @@ const pub = (s: StoredScene) => (s === 'ocean' ? 'reef' : s);
 let time = timeNow();
 const water = createPond({ scene: pub(pick()), time, zIndex: 'auto', quality: query.has('quality') ? Number(query.get('quality')) : undefined, flow: query.has('flow') });
 
-// The button beside the gear lays the water out afresh (without WebGL there's nothing to reroll).
+// The button beside the gear lays the water out afresh (and in Random mode, switches to a different
+// random scene with a fresh layout too). Without WebGL there's nothing to reroll.
 const reroll = $<HTMLButtonElement>('[data-reroll]');
 if (water) {
   reroll.hidden = false;
-  reroll.addEventListener('click', water.reroll);
+  reroll.addEventListener('click', () => {
+    if (settings.scene === 'random') {
+      const others = STORED_SCENES.filter((s) => pub(s) !== water.scene);
+      const next = others[Math.floor(Math.random() * others.length)] ?? pick();
+      water.setScene(pub(next));
+    } else {
+      water.reroll();
+    }
+  });
 }
 
 // The clock, and the time of day when it's set by the clock: checked every second, eased into when
