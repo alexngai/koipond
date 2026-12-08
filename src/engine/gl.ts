@@ -5,6 +5,7 @@ import SWELL from './swell.glsl?raw';
 import SURFDEPTH from './surfdepth.glsl?raw';
 import SURFACE from './surface.glsl?raw';
 import { packSurf, worldH, type SurfGrid, type Swell } from '../water/surf';
+import type { SolarState } from './solar';
 import type { DepthStop, WaterOptics } from './world';
 
 export const CELL = 220; // CSS px per water pattern cell
@@ -151,6 +152,9 @@ export const WATER_SHADER_UNIFORMS = [
   'u_layer',
   'u_day',
   'u_weight',
+  'u_sunTint',
+  'u_sunDir',
+  'u_causticTint',
   'u_res',
   'u_dir',
   'u_seed',
@@ -221,12 +225,25 @@ export function setOpticsUniforms(
   gl.uniform1f(u.u_motes, optics.motes ?? 0);
 }
 
+/** Upload continuous solar uniforms (color-temperature tint, 3D sun/moon direction, caustic tint). */
+export function setSolarUniforms(gl: WebGLRenderingContext, u: UniformMap, solar?: SolarState) {
+  const tint = solar?.tint ?? [1, 1, 1];
+  const dir = solar?.sunDir ?? [-0.468, 0.468, 0.749];
+  const ct = solar?.causticTint ?? [1, 1, 1];
+  if (u.u_sunTint) gl.uniform3f(u.u_sunTint, tint[0], tint[1], tint[2]);
+  if (u.u_sunDir) gl.uniform3f(u.u_sunDir, dir[0], dir[1], dir[2]);
+  if (u.u_causticTint) gl.uniform3f(u.u_causticTint, ct[0], ct[1], ct[2]);
+}
+
 const SURFACE_UNIFORMS = [
   'u_time',
   'u_cell',
   'u_layer',
   'u_day',
   'u_weight',
+  'u_sunTint',
+  'u_sunDir',
+  'u_causticTint',
   'u_res',
   'u_dir',
   'u_seed',
@@ -263,7 +280,14 @@ export const hasSurfaceLayers = (o: WaterOptics) =>
  * surface.glsl's composable layers (sky sheen, sun glints, foam web, bubbles), drawn over whatever the live biomes
  * drew on the surface canvas, for each biome whose optics turn any on: so any scene can have any of them.
  */
-export function drawSurfaceLayers(glCtx: GLContext, cellPx: number, t: number, day: number, passes: readonly SurfacePassInput[]) {
+export function drawSurfaceLayers(
+  glCtx: GLContext,
+  cellPx: number,
+  t: number,
+  day: number,
+  passes: readonly SurfacePassInput[],
+  solar?: SolarState,
+) {
   if (!passes.some((p) => p.weight >= 0.003 && hasSurfaceLayers(p.optics))) return;
   const { gl, canvas } = glCtx;
   const prog = cachedProgram(gl, PRELUDE + SWELL + SURFDEPTH + SURFACE, SURFACE_UNIFORMS);
@@ -275,6 +299,7 @@ export function drawSurfaceLayers(glCtx: GLContext, cellPx: number, t: number, d
   gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); // over the biome's own surface (premultiplied)
   gl.uniform1f(u.u_time, t);
   gl.uniform1f(u.u_day, day);
+  setSolarUniforms(gl, u, solar);
   gl.uniform1f(u.u_layer, 1);
   gl.uniform1f(u.u_cell, cellPx);
   gl.uniform2f(u.u_res, canvas.width, canvas.height);
@@ -314,6 +339,9 @@ const GLINT_UNIFORMS = [
   'u_layer',
   'u_day',
   'u_weight',
+  'u_sunTint',
+  'u_sunDir',
+  'u_causticTint',
   'u_res',
   'u_dir',
   'u_seed',
@@ -370,6 +398,7 @@ export function createGlintsRenderer() {
       t: number,
       day: number,
       passes: readonly GlintPassInput[],
+      solar?: SolarState,
     ): ImageBitmap | HTMLCanvasElement {
       if (canvas.width !== width || canvas.height !== height) {
         canvas.width = width;
@@ -381,6 +410,7 @@ export function createGlintsRenderer() {
       const u = prog.u;
       gl.uniform1f(u.u_time, t);
       gl.uniform1f(u.u_day, day);
+      setSolarUniforms(gl, u, solar);
       gl.uniform1f(u.u_layer, 0);
       gl.uniform1f(u.u_cell, cellPx);
       gl.uniform2f(u.u_res, width, height);

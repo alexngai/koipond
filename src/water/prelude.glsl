@@ -7,6 +7,7 @@ precision highp float;
 
 uniform float u_time, u_cell, u_layer, u_day, u_weight; // u_day: 0 night, 1 day, eased in between
 uniform vec2 u_res, u_dir, u_seed; // canvas px; swell/current heading (unit vector); random per visit
+uniform vec3 u_sunTint, u_sunDir, u_causticTint; // continuous solar color temp & 3D light direction
 
 vec4 shade(vec2 p); // p: position in cells (u_cell canvas px each)
 void main() {

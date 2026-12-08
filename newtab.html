@@ -49,15 +49,17 @@
         </fieldset>
 
         <fieldset>
-          <legend>Time of day</legend>
+          <legend>Lighting</legend>
           <div class="pills">
             <label><input class="visually-hidden" type="radio" name="time" value="auto" />Auto</label>
-            <label><input class="visually-hidden" type="radio" name="time" value="day" />Day</label>
-            <label><input class="visually-hidden" type="radio" name="time" value="night" />Night</label>
+            <label><input class="visually-hidden" type="radio" name="time" value="custom" />Custom</label>
           </div>
-          <div class="times" data-times>
-            <label>Day from <input type="time" name="dayFrom" required /></label>
-            <label>Night from <input type="time" name="nightFrom" required /></label>
+          <div class="auto-solar" data-auto-solar></div>
+          <div class="sun-slider" data-sun-row>
+            <div class="sun-meta">
+              <span data-sun-label>12:00 PM · Midday</span>
+            </div>
+            <input class="sun-range" type="range" name="sun" min="0" max="24" step="0.25" value="12" aria-label="Time of day lighting" />
           </div>
         </fieldset>
 

@@ -422,7 +422,7 @@ vec4 shade(vec2 p) {
     // Surface: the lip and the white water, near-white by day, moonlit grey by night, hidden behind
     // the rocks.
     float a = white.x * mix(0.9, 1.0, u_day) * (1.0 - rocks.a);
-    return vec4(mix(vec3(0.42, 0.53, 0.60), vec3(0.95, 0.98, 1.0), u_day) * a, a);
+    return vec4(mix(vec3(0.42, 0.53, 0.60), vec3(0.95, 0.98, 1.0), u_day) * u_sunTint * a, a);
   }
   vec3 sand = vec3(0.84, 0.78, 0.60); // the sand on the bottom: flat
   // Rock: under the water a reef, a pile of rounded boulders; out of it a headland, broken angular
@@ -477,7 +477,8 @@ vec4 shade(vec2 p) {
     vec2 dS = vec2(tile(shore(m + vec2(2.0, 0.0)), 0.0).x - tile(shore(m - vec2(2.0, 0.0)), 0.0).x,
                    tile(shore(m + vec2(0.0, 2.0)), 0.0).x - tile(shore(m - vec2(0.0, 2.0)), 0.0).x) / 4.0; // periods per m
     vec2 grad = -LIFT * 0.5 * s.H * slope * 6.2831853 * dS; // its slope as drawn (m up per m)
-    float lit = dot(normalize(vec3(-grad, 1.0)), LIGHT) - LIGHT.z; // + turned to the light, - away
+    vec3 sunL = normalize(vec3(u_sunDir.x, -u_sunDir.y, u_sunDir.z));
+    float lit = dot(normalize(vec3(-grad, 1.0)), sunL) - sunL.z; // + turned to the light, - away
     col *= 1.0 + (lit > 0.0 ? 0.9 : 0.45) * lit; // the shade on the slopes turned away kept light
     // Near breaking the crest pales.
     col = mix(col, vec3(0.78, 0.94, 0.90), 0.5 * near * v * smoothstep(0.4, 1.0, s.shape));
@@ -503,7 +504,7 @@ vec4 shade(vec2 p) {
   vec2 o = m - vec2(3.0, 4.5);
   col *= 1.0 - 0.22 * whiteAt(o, surfAt(o)).x * (1.0 - white.x);
   col = col * rocks.a + rocks.rgb; // the rocks standing out of the water, and their shadows
-  col *= mix(vec3(1.0), vec3(0.24, 0.30, 0.38), nite); // moonlit at night
+  col *= mix(vec3(1.0), vec3(0.24, 0.30, 0.38), nite) * u_sunTint; // moonlit at night, warm at sunrise/sunset
   return vec4(col, 1.0);
 }
 #endif

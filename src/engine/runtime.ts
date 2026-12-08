@@ -2,6 +2,7 @@
 // biome crossfades with clean GPU disposal, runs the parameterized glints pass, and exposes a
 // per-instance FaunaBridge (zero global state).
 import { CELL, createGLContext, createGlintsRenderer, drawSurfaceLayers, type GLContext, type GlintPassInput } from './gl';
+import { computeSolar, type SolarState } from './solar';
 import type { Disturbance, Time, Vec2, WaterWorld } from './world';
 import { createDefaultWaterBiome } from '../biomes/defaultWater';
 import type { BiomeCreateContext, BiomeInstance, BiomeSpec, GooPipeline, RenderSlots, Shared2DSlot } from '../biomes/types';
@@ -22,6 +23,7 @@ export interface FaunaBridge {
   readonly live: readonly LiveBiomeView[];
   readonly day: boolean;
   readonly dayValue: number;
+  readonly solar: SolarState;
   readonly glints: ImageBitmap | HTMLCanvasElement | undefined;
   readonly generation: number;
   readonly pointer: Vec2 | null;
@@ -42,6 +44,8 @@ type LiveEntry = {
 export interface RuntimeOptions {
   biome: BiomeSpec;
   time: Time;
+  /** Optional continuous solar hour in [0, 24) (overrides `time` when provided). */
+  sun?: number;
   root: HTMLElement;
   signal: AbortSignal;
   flow?: boolean;
@@ -72,8 +76,11 @@ export function startRuntime(opts: RuntimeOptions) {
   const glintsRenderer = createGlintsRenderer();
 
   let activeSpec = opts.biome;
-  let time: Time = opts.time;
-  let day = time === 'day' ? 1 : 0;
+  let solarHour = opts.sun !== undefined ? ((opts.sun % 24) + 24) % 24 : opts.time === 'day' ? 12 : 0;
+  let targetSun = solarHour;
+  let solar: SolarState = computeSolar(solarHour);
+  let time: Time = solar.daylight >= 0.45 ? 'day' : 'night';
+  let day = solar.daylight;
   let generation = 1;
   let nextKey = 1;
   let floorScale = 1;
@@ -168,6 +175,9 @@ export function startRuntime(opts: RuntimeOptions) {
     get glints() {
       return glintsImg;
     },
+    get solar() {
+      return solar;
+    },
     markUsed(slot: Shared2DSlot | 'goo') {
       used[slot] = true;
     },
@@ -244,7 +254,11 @@ export function startRuntime(opts: RuntimeOptions) {
   let last = drawn;
 
   const draw = (now: number, ease = 0.15) => {
-    day += ((time === 'day' ? 1 : 0) - day) * ease;
+    const diff = ((targetSun - solarHour + 36) % 24) - 12;
+    if (Math.abs(diff) < 0.002 || ease >= 1) solarHour = ((targetSun % 24) + 24) % 24;
+    else solarHour = (((solarHour + diff * ease) % 24) + 24) % 24;
+    solar = computeSolar(solarHour);
+    day = solar.daylight;
     const dt = Math.min((now - drawn) / 1000, 0.1);
     drawn = now;
 
@@ -285,7 +299,7 @@ export function startRuntime(opts: RuntimeOptions) {
     if (glintsRenderer && glintPasses.length && (quality.now.glints || floraGlints)) {
       const cw = Math.max(1, Math.ceil((stage.w * stage.zoom) / 2));
       const ch = Math.max(1, Math.ceil((stage.h * stage.zoom) / 2));
-      glintsImg = glintsRenderer.draw(cw, ch, (CELL * stage.zoom) / 2, t, day, glintPasses);
+      glintsImg = glintsRenderer.draw(cw, ch, (CELL * stage.zoom) / 2, t, day, glintPasses, solar);
     } else {
       glintsImg = undefined;
     }
@@ -295,8 +309,14 @@ export function startRuntime(opts: RuntimeOptions) {
       entry.instance.draw(slots, t, dt, entry.weight, day);
     }
     // The composable surface layers (sky sheen, sun glints, bubbles), over any biome that turns them on.
-    drawSurfaceLayers(surfaceGL, CELL * surfaceScale, t, day,
-      live.map((e) => ({ weight: e.weight, optics: e.spec.optics, ...e.swell, surf: e.instance.glintPass(e.weight)?.surf })));
+    drawSurfaceLayers(
+      surfaceGL,
+      CELL * surfaceScale,
+      t,
+      day,
+      live.map((e) => ({ weight: e.weight, optics: e.spec.optics, ...e.swell, surf: e.instance.glintPass(e.weight)?.surf })),
+      solar,
+    );
 
     if (used.goo && gooAllocated) gooPipe?.draw();
     for (const slot of ['understory', 'canopy', 'particles', 'sky'] as const) {
@@ -381,6 +401,9 @@ export function startRuntime(opts: RuntimeOptions) {
     get dayValue() {
       return day;
     },
+    get solar() {
+      return solar;
+    },
     get glints() {
       return quality.now.glints ? glintsImg : undefined;
     },
@@ -399,6 +422,9 @@ export function startRuntime(opts: RuntimeOptions) {
     },
     get time() {
       return time;
+    },
+    get sun() {
+      return targetSun;
     },
     setBiome(next: BiomeSpec) {
       if (next === activeSpec) return;
@@ -421,6 +447,13 @@ export function startRuntime(opts: RuntimeOptions) {
     setTime(t: Time) {
       quality.settle();
       time = t;
+      targetSun = t === 'day' ? 12 : 0;
+      show();
+    },
+    setSun(hour: number) {
+      quality.settle();
+      targetSun = ((hour % 24) + 24) % 24;
+      time = computeSolar(targetSun).daylight >= 0.45 ? 'day' : 'night';
       show();
     },
     reroll() {

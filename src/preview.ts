@@ -7,7 +7,9 @@ import {
   biomes,
   createPond,
   flora,
+  formatSolarHour,
   hexToRgb01,
+  solarPhaseLabel,
   species,
   type BenthicStamp,
   type BenthosProfile,
@@ -38,6 +40,7 @@ type PaletteKey = 'default' | 'emerald' | 'tropical' | 'pelagic' | 'jade' | 'lag
 interface StudioState {
   preset: PresetKey;
   time: Time;
+  sun: number;
   benthos: Set<BenthosKey>;
   benthosProfile: BenthosProfile;
   benthosDensity: number;
@@ -368,9 +371,13 @@ const askedProfile = (q.get('profile') ?? '').toLowerCase();
 const validProfile = PROFILE_ITEMS.find((p) => p.key === askedProfile)?.key;
 const askedDensity = parseFloat(q.get('density') ?? '');
 
+const askedSun = parseFloat(q.get('sun') ?? '');
+const initialSun = Number.isFinite(askedSun) ? ((askedSun % 24) + 24) % 24 : q.get('time') === 'night' ? 0 : 12;
+
 const state: StudioState = {
   preset: initialPreset.key,
   time: q.get('time') === 'night' ? 'night' : 'day',
+  sun: initialSun,
   benthos: new Set(initialPreset.benthos),
   benthosProfile: validProfile ?? initialPreset.benthosProfile ?? 'auto',
   benthosDensity: Number.isFinite(askedDensity) ? Math.min(1.8, Math.max(0.3, askedDensity)) : 1,
@@ -464,7 +471,7 @@ function mountPond() {
   pond?.destroy();
   pond = createPond({
     biome: buildActiveBiome(),
-    time: state.time,
+    sun: state.sun,
     fish: state.showFauna,
     quality: state.quality ?? undefined,
     zIndex: 0,
@@ -520,7 +527,8 @@ function generateSnippet(): string {
   ].filter(Boolean);
   parts.push(`  optics: { ${[`caustics: { glintStrength: ${f2(state.glints)} }`, ...layerOpts].join(', ')} },`);
 
-  return `import { createPond, biomes, benthos, flora, species } from 'koipond-sim';\n\nconst customBiome = ${preset.baseName}.extend({\n${parts.join('\n')}\n});\n\ncreatePond({ biome: customBiome, time: '${state.time}' });\n`;
+  const timeOpt = state.sun === 12 || state.sun === 0 ? `time: '${state.time}'` : `sun: ${state.sun}`;
+  return `import { createPond, biomes, benthos, flora, species } from 'koipond-sim';\n\nconst customBiome = ${preset.baseName}.extend({\n${parts.join('\n')}\n});\n\ncreatePond({ biome: customBiome, ${timeOpt} });\n`;
 }
 
 // ── DOM wiring ───────────────────────────────────────────────────────────────
@@ -543,6 +551,8 @@ const btnToggle = document.getElementById('btn-toggle') as HTMLButtonElement;
 const btnFish = document.getElementById('btn-fish') as HTMLButtonElement;
 const btnCopy = document.getElementById('btn-copy') as HTMLButtonElement;
 
+const slSun = document.getElementById('sl-sun') as HTMLInputElement;
+const valSun = document.getElementById('val-sun')!;
 const slBenthosDensity = document.getElementById('sl-benthos-density') as HTMLInputElement;
 const slBenthosCohesion = document.getElementById('sl-benthos-cohesion') as HTMLInputElement;
 const slTension = document.getElementById('sl-tension') as HTMLInputElement;
@@ -604,7 +614,9 @@ function syncSliders() {
     r.input.disabled = !composable && !r.anyScene;
     r.val.textContent = state.layers[r.key].toFixed(2);
   }
-  btnTime.textContent = state.time === 'day' ? 'Night' : 'Day';
+  slSun.value = String(state.sun);
+  valSun.textContent = `${formatSolarHour(state.sun)} · ${solarPhaseLabel(state.sun)}`;
+  btnTime.textContent = state.sun >= 6 && state.sun < 18 ? 'Night' : 'Day';
   btnFish.textContent = state.showFauna ? 'Fauna: On' : 'Fauna: Off';
   btnFish.classList.toggle('active', state.showFauna);
   benthosLayoutControls.style.display = composable && state.benthos.size > 0 ? 'flex' : 'none';
@@ -804,11 +816,23 @@ slGlints.addEventListener('input', () => {
   applyChanges(120);
 });
 
+slSun.addEventListener('input', () => {
+  state.sun = parseFloat(slSun.value);
+  state.time = state.sun >= 6 && state.sun < 18 ? 'day' : 'night';
+  valSun.textContent = `${formatSolarHour(state.sun)} · ${solarPhaseLabel(state.sun)}`;
+  btnTime.textContent = state.time === 'day' ? 'Night' : 'Day';
+  pond?.setSun(state.sun);
+});
+
 // Top & utility buttons
 btnTime.addEventListener('click', () => {
-  state.time = state.time === 'day' ? 'night' : 'day';
-  btnTime.textContent = state.time === 'day' ? 'Night' : 'Day';
-  pond?.setTime(state.time);
+  const toNight = state.sun >= 6 && state.sun < 18;
+  state.sun = toNight ? 0 : 12;
+  state.time = toNight ? 'night' : 'day';
+  slSun.value = String(state.sun);
+  valSun.textContent = `${formatSolarHour(state.sun)} · ${solarPhaseLabel(state.sun)}`;
+  btnTime.textContent = toNight ? 'Day' : 'Night';
+  pond?.setSun(state.sun);
 });
 btnReroll.addEventListener('click', () => {
   pond?.setBiome(buildActiveBiome());

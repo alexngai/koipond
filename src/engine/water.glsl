@@ -219,7 +219,7 @@ vec4 shade(vec2 p) {
     vec3 fc = swellFacets(sw, 0.5 - dot(gl_FragCoord.xy - 0.5 * u_res, u_dir) / dot(abs(u_dir), u_res)); // surface.glsl's x
     float through = 1.0 - 0.92 * clamp(smoothstep(0.3, 0.95, fc.z) * (0.55 + 0.45 * fc.x) + 0.6 * fc.y + 0.25 * fc.x, 0.0, 1.0);
     shaft = sunShafts(p) * through;
-    col += mix(u_rayNight, u_rayDay, u_day) * shaft * (0.55 * u_rayParams.x * mix(0.3, 1.0, u_day));
+    col += mix(u_rayNight, u_rayDay * u_causticTint, u_day) * shaft * (0.55 * u_rayParams.x * mix(0.3, 1.0, u_day));
   }
 
   if (u_motes > 0.001) col = marineSnow(p, col, swDir, slopeSun, h0 + 1.2 * shaft);
@@ -237,7 +237,8 @@ vec4 shade(vec2 p) {
     // bends lines over coral plates & breaks them at tier edges, while height-gradient normals
     // broaden & brighten lines on sunlit slopes and thin & dim them on shadowed faces.
     float lift = liftNorm * u_tallest;
-    q += vec2(0.55, -0.75) * 0.85 * lift / 220.0;
+    vec2 sunShift = -u_sunDir.xy / max(u_sunDir.z, 0.42);
+    q += sunShift * 0.72 * lift / 220.0;
     float e = 2.4 / u_cell;
     float hx1 = texture2D(u_benthosBump, (p + vec2(e, 0.0)) / u_bedView).r;
     float hx0 = texture2D(u_benthosBump, (p - vec2(e, 0.0)) / u_bedView).r;
@@ -245,8 +246,8 @@ vec4 shade(vec2 p) {
     float hy0 = texture2D(u_benthosBump, (p - vec2(0.0, e)) / u_bedView).r;
     vec2 bSlope = 2.5 * vec2(hx1 - hx0, hy1 - hy0) / (2.0 * e);
     vec3 bn = normalize(vec3(-0.048 * bSlope, 1.0));
-    vec3 bLight = normalize(vec3(-0.5, 0.5, 0.8));
-    bLit = clamp(dot(bn, bLight) / bLight.z, 0.32, 1.65);
+    vec3 bLight = normalize(u_sunDir);
+    bLit = clamp(dot(bn, bLight) / max(bLight.z, 0.45), 0.32, 1.65);
     bBoost = 1.0 + 0.32 * liftNorm;
 #endif
     vec2 cWidth = u_causticWidth * mix(0.72, 1.32, smoothstep(0.32, 1.65, bLit));
@@ -270,12 +271,12 @@ vec4 shade(vec2 p) {
     float cVal = 1.0 - smoothstep(cWidth.x, cWidth.y, cells(q * u_causticScale + u_causticOffset, u_time * u_causticSpeed));
     float caustic = cVal * floorGain * bLit * bBoost;
 #endif
-    col += mix(u_causticNight, u_causticDay, u_day) * caustic;
+    col += mix(u_causticNight, u_causticDay * u_causticTint, u_day) * caustic;
   }
 
 #ifdef USE_SURF
   col *= 1.0 - mix(0.2, 0.14, u_day) * foamAt(surfAt(m - vec2(17.0, 24.0)));
 #endif
 
-  return vec4(col, 1.0);
+  return vec4(col * u_sunTint, 1.0);
 }

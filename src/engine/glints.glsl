@@ -28,6 +28,6 @@ vec4 shade(vec2 p) {
   if (u_depthFade.y > 0.0) {
     k *= 1.0 - smoothstep(u_depthFade.x, u_depthFade.y, sampleSurfDepth(p));
   }
-  vec4 c = u_causticColor.a * k * vec4(u_causticColor.rgb, 1.0);
+  vec4 c = u_causticColor.a * k * vec4(u_causticColor.rgb * u_causticTint, 1.0);
   return c * mix(0.4, 1.0, u_day) * vec4(mix(vec3(0.8, 0.88, 1.0), vec3(1.0), u_day), 1.0);
 }

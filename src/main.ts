@@ -1,26 +1,45 @@
 // The new tab page: the water and its fish, a clock and a search box over them, and a settings
 // dialog behind the gear, and a button beside it that rerolls the random layout.
 import './style.css';
-import { createPond, type Time } from './index';
+import { createPond, formatSolarHour, solarHourAt, solarPhaseLabel, solarTimesAt } from './index';
 import { load, save, valid, STORED_SCENES, type Settings, type StoredScene } from './settings';
-import { timeAt } from './time';
 
 const $ = <T extends HTMLElement>(selector: string) => document.querySelector<T>(selector)!;
 
 let settings = await load();
 // The page's address can set them for this tab alone, unsaved (as the store's screenshots do):
-// newtab.html?scene=pond&time=night&clock=0&search=0
+// newtab.html?scene=pond&time=night&clock=0&search=0 or ?sun=17.5
 const query = new URLSearchParams(location.search);
 const flag = (name: string) => (query.has(name) ? query.get(name) !== '0' : undefined);
-settings = { ...settings, ...valid({ scene: query.get('scene'), time: query.get('time'), clock: flag('clock'), search: flag('search') }) };
+const sunParam = query.has('sun') ? Number(query.get('sun')) : undefined;
+settings = {
+  ...settings,
+  ...valid({
+    scene: query.get('scene'),
+    time: sunParam !== undefined && Number.isFinite(sunParam) ? 'custom' : query.get('time'),
+    sun: sunParam,
+    clock: flag('clock'),
+    search: flag('search'),
+  }),
+};
 const pick = (): StoredScene => (settings.scene === 'random' ? STORED_SCENES[Math.floor(Math.random() * STORED_SCENES.length)] : settings.scene);
-const timeNow = (): Time => (settings.time === 'auto' ? timeAt(settings.dayFrom, settings.nightFrom) : settings.time);
+const sunNow = (now = new Date()): number => {
+  if (settings.time !== 'auto') return settings.sun;
+  const { sunriseHHMM, sunsetHHMM } = solarTimesAt(now);
+  return solarHourAt(sunriseHHMM, sunsetHHMM, now);
+};
 
 // The water, in the page's own order (under the clock and the buttons): the settings name the reef
 // by its shader, the ocean. ?quality=N holds its detail; ?flow draws the stream's current.
 const pub = (s: StoredScene) => (s === 'ocean' ? 'reef' : s);
-let time = timeNow();
-const water = createPond({ scene: pub(pick()), time, zIndex: 'auto', quality: query.has('quality') ? Number(query.get('quality')) : undefined, flow: query.has('flow') });
+let sun = sunNow();
+const water = createPond({
+  scene: pub(pick()),
+  sun,
+  zIndex: 'auto',
+  quality: query.has('quality') ? Number(query.get('quality')) : undefined,
+  flow: query.has('flow'),
+});
 
 // The button beside the gear lays the water out afresh (and in Random mode, switches to a different
 // random scene with a fresh layout too). Without WebGL there's nothing to reroll.
@@ -38,14 +57,23 @@ if (water) {
   });
 }
 
-// The clock, and the time of day when it's set by the clock: checked every second, eased into when
-// it turns.
+// The clock, and the continuous solar lighting when it's set by the clock: checked every second,
+// gliding smoothly through sunrise, midday, golden hour, sunset, twilight, and night.
 const clock = $('[data-clock]');
+const autoSolar = $('[data-auto-solar]');
+const sunLabel = $('[data-sun-label]');
+const updateSunLabel = (h: number) => {
+  sunLabel.textContent = `${formatSolarHour(h)} · ${solarPhaseLabel(h)}`;
+};
 const tick = () => {
   const now = new Date();
   $('[data-clock-time]').textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   $('[data-clock-date]').textContent = now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
-  if (timeNow() !== time) water?.setTime((time = timeNow()));
+  const times = solarTimesAt(now);
+  autoSolar.textContent = `Sunrise ${formatSolarHour(times.sunrise)} · Sunset ${formatSolarHour(times.sunset)}`;
+  const nextSun = settings.time === 'auto' ? solarHourAt(times.sunriseHHMM, times.sunsetHHMM, now) : settings.sun;
+  if (Math.abs(nextSun - sun) > 0.005) water?.setSun((sun = nextSun));
+  updateSunLabel(settings.time === 'custom' ? settings.sun : nextSun);
 };
 tick();
 setInterval(tick, 1000);
@@ -62,11 +90,12 @@ search.addEventListener('submit', (e) => {
 });
 
 // What shows, after the settings change (or on opening).
-const times = $('[data-times]');
+const sunRow = $('[data-sun-row]');
 const show = () => {
   clock.hidden = !settings.clock;
   search.hidden = !settings.search;
-  times.hidden = settings.time !== 'auto';
+  autoSolar.hidden = settings.time !== 'auto';
+  sunRow.hidden = settings.time !== 'custom';
 };
 show();
 
@@ -82,15 +111,16 @@ const fill = () => {
       else field.value = String(value);
     }
   }
+  updateSunLabel(settings.sun);
 };
 form.addEventListener('input', () => {
   const data = new FormData(form);
   const was = settings;
+  const sunVal = Number(data.get('sun'));
   settings = {
     scene: data.get('scene') as Settings['scene'],
     time: data.get('time') as Settings['time'],
-    dayFrom: (data.get('dayFrom') as string) || was.dayFrom, // (blank while being typed)
-    nightFrom: (data.get('nightFrom') as string) || was.nightFrom,
+    sun: Number.isFinite(sunVal) ? sunVal : was.sun,
     clock: data.has('clock'),
     search: data.has('search'),
   };

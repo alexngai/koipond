@@ -306,7 +306,7 @@ vec4 shade(vec2 p) {
     vec2 uv = p / u_foamView;
     float a = smoothstep(0.3, 0.32, texture2D(u_foam, uv).r) * mix(0.55, 0.9, u_day);
     float sh = smoothstep(0.3, 0.32, texture2D(u_foam, uv - vec2(0.1, -0.14) / u_foamView).r) * (1.0 - a) * 0.22;
-    return vec4(mix(vec3(0.5, 0.58, 0.66), vec3(0.95, 0.98, 1.0), u_day) * a + vec3(0.02, 0.07, 0.09) * sh, a + sh);
+    return vec4(mix(vec3(0.5, 0.58, 0.66), vec3(0.95, 0.98, 1.0), u_day) * u_sunTint * a + vec3(0.02, 0.07, 0.09) * sh, a + sh);
   }
   // The floor: the bed (BED_PASS) and thin lines of light over it, carried by the current
   // (flowingCaustics(), CURRENT_PASS) and strongest where the bed is closest to the ripples; cool
@@ -322,11 +322,12 @@ vec4 shade(vec2 p) {
   vec2 slope = 3.0 * vec2(texture2D(u_bump, (p + vec2(e, 0.0)) / u_bedView).r - texture2D(u_bump, (p - vec2(e, 0.0)) / u_bedView).r,
                           texture2D(u_bump, (p + vec2(0.0, e)) / u_bedView).r - texture2D(u_bump, (p - vec2(0.0, e)) / u_bedView).r) / (2.0 * e);
   vec3 n = normalize(vec3(-RELIEF * slope, 1.0));
-  float lit = clamp(dot(n, normalize(vec3(-0.5, 0.5, 0.8))) / 0.8, 0.35, 1.6); // 1 on the flat
-  float light = flowingCaustics(p + vec2(0.5, -0.5) * PARALLAX * h, v, 0.024 * mix(0.75, 1.3, smoothstep(0.35, 1.6, lit)));
-  vec3 col = bed.rgb + mix(vec3(0.85, 0.96, 0.88) * 0.22, vec3(1.0, 0.9, 0.62) * 0.22, u_day)
+  vec3 sunL = normalize(u_sunDir);
+  float lit = clamp(dot(n, sunL) / max(sunL.z, 0.45), 0.35, 1.6); // 1 on the flat
+  float light = flowingCaustics(p - sunL.xy * (PARALLAX * 1.15) * h, v, 0.024 * mix(0.75, 1.3, smoothstep(0.35, 1.6, lit)));
+  vec3 col = bed.rgb + mix(vec3(0.85, 0.96, 0.88) * 0.22, vec3(1.0, 0.9, 0.62) * 0.22 * u_causticTint, u_day)
            * light * lit * mix(1.4, 0.6, bed.a);
-  col *= mix(vec3(0.24, 0.30, 0.38), vec3(1.0), u_day); // moonlit at night
+  col *= mix(vec3(0.24, 0.30, 0.38), vec3(1.0), u_day) * u_sunTint; // moonlit at night, warm at sunrise/sunset
   if (u_debug > 0.5) col = mix(col, vec3(1.0, 0.25, 0.2), arrows(p));
   return vec4(col, 1.0);
 }

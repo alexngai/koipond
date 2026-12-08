@@ -11,6 +11,7 @@ import {
   createTarget,
   deleteTarget,
   setOpticsUniforms,
+  setSolarUniforms,
   sizeTarget,
   type Target,
 } from '../engine/gl';
@@ -150,6 +151,7 @@ export function createDefaultWaterBiome(ctx: BiomeCreateContext, spec: BiomeSpec
     const u = prog.u;
     gl.uniform1f(u.u_time, t);
     gl.uniform1f(u.u_day, day);
+    setSolarUniforms(gl, u, ctx.slots.solar);
     gl.uniform1f(u.u_weight, weight);
     gl.uniform1f(u.u_layer, layer);
     gl.uniform1f(u.u_cell, CELL * scale);
