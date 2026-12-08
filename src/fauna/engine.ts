@@ -12,6 +12,9 @@ import type { BehaviorContext, Creature, FaunaSpawnSpec, SpeciesBlueprint, Surfa
 
 const MARGIN = 100;
 const DEEP_SPLIT_Z = 0.55; // z >= 0.55 renders on `deep` canvas; z < 0.55 on `mid`
+const STUCK_RADIUS = 28; // stage px: free-swimming fish staying inside this radius accumulate stuck time
+const STUCK_THRESHOLD = 7.0; // seconds within STUCK_RADIUS before fading out & respawning
+const RESPAWN_FADE = 0.9; // seconds for smooth despawn fade-out and respawn fade-in
 
 let nextCreatureId = 1;
 
@@ -340,6 +343,62 @@ export function stepCreature(c: Creature, ctx: BehaviorContext) {
   c.species.rig.stepKinematics(c, ctx.nowMs, drift, ctx.world);
 }
 
+/**
+ * Tracks free-swimming creatures that stay trapped inside `STUCK_RADIUS` for `STUCK_THRESHOLD`
+ * seconds (e.g. wedged in a rocky stream bank pocket), smoothly fades them out, and respawns a
+ * fresh fish at an open wet spot. Intentionally resting stream fish (`c.hold > 0.5`) accumulate
+ * stuck time much more slowly so normal boulder-lee resting cycles aren't interrupted.
+ */
+export function maintainStuckCreatures(list: Creature[], world: WaterWorld, w: number, h: number, dt: number) {
+  for (let i = list.length - 1; i >= 0; i--) {
+    const c = list[i];
+    if (typeof c.state.spawnFade === 'number' && c.state.spawnFade < 1) {
+      c.state.spawnFade = Math.min(1, c.state.spawnFade + dt / RESPAWN_FADE);
+    }
+    if (c.homed || c.visitor) continue;
+
+    if (c.state.despawning) {
+      const fade = Math.max(0, ((c.state.despawnFade as number | undefined) ?? 1) - dt / RESPAWN_FADE);
+      c.state.despawnFade = fade;
+      if (fade <= 0) {
+        const pos = findWetSpot(world, w, h, c.wade) ?? { x: w / 2, y: h / 2 };
+        let heading: Vec2 | undefined;
+        if (world.flowMeta.strength > 0) {
+          const down = world.flowMeta.downstreamAt ? world.flowMeta.downstreamAt(pos.x, pos.y) : world.flowMeta.downstream;
+          heading = { x: -down.x, y: -down.y };
+        }
+        const fresh = createCreature(c.species, pos.x, pos.y, { wade: c.wade, heading });
+        fresh.state.spawnFade = 0;
+        list[i] = fresh;
+      }
+      continue;
+    }
+
+    const ax = c.state.stuckAnchorX as number | undefined;
+    const ay = c.state.stuckAnchorY as number | undefined;
+    if (ax === undefined || ay === undefined) {
+      c.state.stuckAnchorX = c.x;
+      c.state.stuckAnchorY = c.y;
+      c.state.stuckTime = 0;
+      continue;
+    }
+
+    if (Math.hypot(c.x - ax, c.y - ay) > STUCK_RADIUS) {
+      c.state.stuckAnchorX = c.x;
+      c.state.stuckAnchorY = c.y;
+      c.state.stuckTime = 0;
+    } else {
+      const rate = c.hold > 0.5 ? 0.35 : 1;
+      const nextStuck = ((c.state.stuckTime as number | undefined) ?? 0) + dt * rate;
+      c.state.stuckTime = nextStuck;
+      if (nextStuck >= STUCK_THRESHOLD) {
+        c.state.despawning = true;
+        c.state.despawnFade = 1;
+      }
+    }
+  }
+}
+
 export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: FaunaBridge) {
   const midCanvas = root.querySelector<HTMLCanvasElement>('[data-slot="mid"]');
   const deepCanvas = root.querySelector<HTMLCanvasElement>('[data-slot="deep"]');
@@ -489,6 +548,7 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
             list.splice(i, 1);
           }
         }
+        maintainStuckCreatures(list, world, w, h, stepDt);
         for (let i = bState.rings.length - 1; i >= 0; i--) {
           bState.rings[i].age += stepDt;
           if (bState.rings[i].age >= bState.rings[i].life) bState.rings.splice(i, 1);
@@ -516,15 +576,22 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
       };
 
       const drawShadows = shScale > 0.005;
-      mtx.globalAlpha = entry.weight;
-      htx.globalAlpha = entry.weight * shScale;
-      if (deepAllocated) dtx.globalAlpha = entry.weight;
       for (const c of ordered) {
+        const cFade =
+          typeof c.state.despawnFade === 'number'
+            ? c.state.despawnFade
+            : typeof c.state.spawnFade === 'number'
+              ? c.state.spawnFade
+              : 1;
+        if (cFade <= 0.003) continue;
+        const cAlpha = entry.weight * cFade;
         const isDeep = c.z >= DEEP_SPLIT_Z;
         if (isDeep) {
           if (!deepAllocated) ensureDeepCanvas();
-          dtx.globalAlpha = entry.weight;
+          dtx.globalAlpha = cAlpha;
           deepUsed = true;
+        } else {
+          mtx.globalAlpha = cAlpha;
         }
         const targetCtx = isDeep ? dtx : mtx;
         const colorFn = (css: string) => grader.grade(css, c.z, world);
@@ -549,7 +616,7 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
           const offY = baseLen * svy;
           const blurMul = off.blur ?? 1;
           const deepMix = Math.max(0, Math.min(1, (blurMul - 1) / 2.8));
-          const shAlpha = entry.weight * shScale * (off.alpha ?? 1);
+          const shAlpha = cAlpha * shScale * (off.alpha ?? 1);
           if (deepMix < 0.96) {
             anyShadow = true;
             htx.globalAlpha = shAlpha * (1 - deepMix);
