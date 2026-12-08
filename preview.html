@@ -200,6 +200,22 @@
           <div class="pills" id="preset-pills"></div>
         </div>
 
+        <div class="slider-row">
+          <div class="slider-head">
+            <span>Time of Day</span>
+            <span id="val-sun">12:00 PM · Midday</span>
+          </div>
+          <input
+            id="sl-sun"
+            type="range"
+            min="0"
+            max="24"
+            step="0.25"
+            value="12"
+            style="background: linear-gradient(90deg, #0b1628 0%, #142544 18%, #e07a5f 26%, #f2cc8f 34%, #81c8e4 50%, #f2b86d 66%, #d86c52 75%, #1b2a4a 84%, #0b1628 100%); height: 6px; border-radius: 999px;"
+          />
+        </div>
+
         <div class="tabs" role="tablist">
           <button class="active" data-tab="env" role="tab">Flora &amp; Bed</button>
           <button data-tab="fauna" role="tab">Fauna</button>

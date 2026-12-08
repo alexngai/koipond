@@ -9,6 +9,7 @@ import {
   cachedProgram,
   createTarget,
   deleteTarget,
+  setSolarUniforms,
   sizeTarget,
   type Program,
   type Target,
@@ -38,6 +39,9 @@ const FOREST_STREAM_UNIFORMS = [
   'u_layer',
   'u_day',
   'u_weight',
+  'u_sunTint',
+  'u_sunDir',
+  'u_causticTint',
   'u_res',
   'u_dir',
   'u_seed',
@@ -139,6 +143,7 @@ function createForestStreamBiome(ctx: BiomeCreateContext, spec: BiomeSpec): Biom
   ) => {
     gl.uniform1f(u.u_time, t);
     gl.uniform1f(u.u_day, day);
+    setSolarUniforms(gl, u, ctx.slots.solar);
     gl.uniform1f(u.u_weight, o.weight);
     gl.uniform1f(u.u_layer, o.layer);
     gl.uniform1f(u.u_cell, o.cell);

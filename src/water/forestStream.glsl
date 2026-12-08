@@ -661,7 +661,7 @@ vec4 shade(vec2 p) {
     float fVal = texture2D(u_foam, uv).r;
     float a = smoothstep(0.28, 0.30, fVal) * mix(0.55, 0.9, u_day) * edgeMask;
     float sh = smoothstep(0.28, 0.30, texture2D(u_foam, uv - vec2(0.1, -0.14) / u_foamView).r) * (1.0 - a) * 0.22 * edgeMask;
-    vec3 white = mix(vec3(0.5, 0.58, 0.66), vec3(0.95, 0.98, 1.0), u_day);
+    vec3 white = mix(vec3(0.5, 0.58, 0.66), vec3(0.95, 0.98, 1.0), u_day) * u_sunTint;
     return vec4(white * a + vec3(0.02, 0.07, 0.09) * sh, a + sh);
   }
 
@@ -681,16 +681,17 @@ vec4 shade(vec2 p) {
       texture2D(u_bump, (p + vec2(0.0, e)) / u_bedView).r - texture2D(u_bump, (p - vec2(0.0, e)) / u_bedView).r
     ) / (2.0 * e);
     vec3 n = normalize(vec3(-RELIEF * slope, 1.0));
-    float lit = clamp(dot(n, normalize(vec3(-0.5, 0.5, 0.8))) / 0.8, 0.35, 1.6);
-    float light = flowingCaustics(p + vec2(0.5, -0.5) * PARALLAX * h, v, 0.024 * mix(0.75, 1.3, smoothstep(0.35, 1.6, lit)));
-    col += mix(vec3(0.85, 0.96, 0.88) * 0.22, vec3(1.0, 0.92, 0.65) * 0.22, u_day)
+    vec3 sunL = normalize(u_sunDir);
+    float lit = clamp(dot(n, sunL) / max(sunL.z, 0.45), 0.35, 1.6);
+    float light = flowingCaustics(p - sunL.xy * (PARALLAX * 1.15) * h, v, 0.024 * mix(0.75, 1.3, smoothstep(0.35, 1.6, lit)));
+    col += mix(vec3(0.85, 0.96, 0.88) * 0.22, vec3(1.0, 0.92, 0.65) * 0.22 * u_causticTint, u_day)
          * light * lit * mix(1.35, 0.55, depth) * isWater;
 
     // Subtle directional surface ripples in the fastest rapid chutes.
     float rap = smoothstep(0.38, 0.92, ter.w);
     if (rap > 0.001) {
       float rip = rapidRipples(p, v);
-      col += mix(vec3(0.45, 0.58, 0.66), vec3(0.92, 0.98, 1.0), u_day) * rip * rap * 0.14 * isWater;
+      col += mix(vec3(0.45, 0.58, 0.66), vec3(0.92, 0.98, 1.0) * u_causticTint, u_day) * rip * rap * 0.14 * isWater;
     }
   }
 
@@ -698,9 +699,9 @@ vec4 shade(vec2 p) {
   vec2 breeze = vec2(sin(u_time * 0.35), cos(u_time * 0.28)) * 0.08;
   float dapple = smoothstep(0.42, 0.78, noise(p * 1.15 + u_seed * 0.3 + breeze).x);
   float bankLight = mix(1.0, 0.24, isWater);
-  col += mix(vec3(0.06, 0.11, 0.14), vec3(0.13, 0.14, 0.05), u_day) * dapple * bankLight * 0.48;
+  col += mix(vec3(0.06, 0.11, 0.14), vec3(0.13, 0.14, 0.05) * u_causticTint, u_day) * dapple * bankLight * 0.48;
 
-  col *= mix(vec3(0.22, 0.29, 0.36), vec3(1.0), u_day);
+  col *= mix(vec3(0.22, 0.29, 0.36), vec3(1.0), u_day) * u_sunTint;
   if (u_debug > 0.5) col = mix(col, vec3(1.0, 0.25, 0.2), arrows(p));
   return vec4(col, 1.0);
 }

@@ -1,5 +1,6 @@
 // Declarative biome specification and runtime lifecycle contracts.
 import type { GLContext, GlintPassInput } from '../engine/gl';
+import type { SolarState } from '../engine/solar';
 import type { WaterOptics, WaterWorld } from '../engine/world';
 import type { BenthicStamp, BenthosLayoutOptions } from '../benthos/types';
 import type { FaunaSpawnSpec } from '../fauna/types';
@@ -29,6 +30,8 @@ export interface RenderSlots {
   readonly surfaceScale: number;
   /** Half-resolution WebGL caustic glints for compositing onto submerged flora (undefined when quality disables glints). */
   readonly glints?: ImageBitmap | HTMLCanvasElement;
+  /** Current continuous 24-hour solar lighting state (sun direction, color-temperature tint, daylight, shadow vector). */
+  readonly solar: SolarState;
   /** Signals that a shared canvas was drawn into this frame so it stays visible. */
   markUsed(slot: Shared2DSlot | 'goo'): void;
 }

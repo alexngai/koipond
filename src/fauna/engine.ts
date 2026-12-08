@@ -444,7 +444,12 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
       }
 
       const world = entry.world;
-      const lookCfg = (world.optics.faunaLook ?? DEFAULT_FAUNA_LOOK)[day ? 'day' : 'night'];
+      const lookPair = world.optics.faunaLook ?? DEFAULT_FAUNA_LOOK;
+      const lookCfg = {
+        vivid: lookPair.night.vivid + (lookPair.day.vivid - lookPair.night.vivid) * dayVal,
+        light: lookPair.night.light + (lookPair.day.light - lookPair.night.light) * dayVal,
+        glintAlpha: lookPair.night.glintAlpha + (lookPair.day.glintAlpha - lookPair.night.glintAlpha) * dayVal,
+      };
       const shScale = world.optics.shadowAlpha ?? 1;
       grader.setLook(lookCfg.vivid, lookCfg.light);
       glintAlpha += lookCfg.glintAlpha * entry.weight;
@@ -538,13 +543,17 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
         // Cross-fades smoothly from crisp near-bed shadows into wide diffused deep drop-off shadows.
         if (drawShadows) {
           const off = world.shadowOffset(c.x, c.y, c.z);
+          const baseLen = Math.hypot(off.x, off.y);
+          const [svx, svy] = bridge.solar.shadowVec;
+          const offX = baseLen * svx;
+          const offY = baseLen * svy;
           const blurMul = off.blur ?? 1;
           const deepMix = Math.max(0, Math.min(1, (blurMul - 1) / 2.8));
           const shAlpha = entry.weight * shScale * (off.alpha ?? 1);
           if (deepMix < 0.96) {
             anyShadow = true;
             htx.globalAlpha = shAlpha * (1 - deepMix);
-            htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, off.x * SHADOW.scale, off.y * SHADOW.scale);
+            htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, offX * SHADOW.scale, offY * SHADOW.scale);
             c.species.rig.draw({
               ctx: htx,
               creature: c,
@@ -559,7 +568,7 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
             anyDeepShadow = true;
             deepShadowDirty = true;
             dhtx.globalAlpha = shAlpha * deepMix;
-            dhtx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, off.x * SHADOW.scale, off.y * SHADOW.scale);
+            dhtx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, offX * SHADOW.scale, offY * SHADOW.scale);
             c.species.rig.draw({
               ctx: dhtx,
               creature: c,

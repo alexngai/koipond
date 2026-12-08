@@ -23,6 +23,8 @@ import { quality } from './water/quality';
 
 export type Scene = BuiltInScene;
 export type { Time };
+export { autoSolarHour, computeSolar, formatSolarHour, solarHourAt, solarPhaseLabel, solarTimesAt } from './engine/solar';
+export type { SolarLocationOptions, SolarState, SolarTimes } from './engine/solar';
 /** Every built-in curated scene name. */
 export const SCENES: readonly Scene[] = BUILT_IN_SCENES;
 
@@ -127,6 +129,8 @@ export type PondOptions = {
   biome?: BiomeSpec;
   /** 'day' unless given. */
   time?: Time;
+  /** Optional continuous solar hour in [0, 24) (0 midnight, 6 sunrise, 12 midday, 18 sunset); overrides `time`. */
+  sun?: number;
   /** Whether it has fish/fauna: true unless given. */
   fish?: boolean;
   /**
@@ -151,12 +155,16 @@ export type Pond = {
   /** Active BiomeSpec. */
   readonly biome: BiomeSpec;
   readonly time: Time;
+  /** Target continuous solar hour in [0, 24). */
+  readonly sun: number;
   /** Crossfades to a built-in scene by name. */
   setScene(scene: Scene): void;
   /** Crossfades to any built-in, extended, or custom BiomeSpec. */
   setBiome(biome: BiomeSpec): void;
-  /** Eases into day or night. */
+  /** Eases into day (12:00) or night (0:00). */
   setTime(time: Time): void;
+  /** Eases smoothly to any continuous solar hour in [0, 24) (sunrise, midday, golden hour, sunset, twilight, night). */
+  setSun(hour: number): void;
   /** Lays the active biome out afresh, at random, with new fauna. */
   reroll(): void;
   /** Stops it, and takes its layers off the page. */
@@ -198,6 +206,7 @@ export function createPond(options: PondOptions = {}): Pond | null {
   const runtime = startRuntime({
     biome: initialBiome,
     time: options.time === 'night' ? 'night' : 'day',
+    sun: options.sun,
     root,
     signal: stop.signal,
     flow: options.flow,
@@ -219,9 +228,13 @@ export function createPond(options: PondOptions = {}): Pond | null {
     get time() {
       return runtime.time;
     },
+    get sun() {
+      return runtime.sun;
+    },
     setScene: (scene) => runtime.setBiome(resolveBiome(scene)),
     setBiome: (biome) => runtime.setBiome(biome),
     setTime: (time) => runtime.setTime(time),
+    setSun: (hour) => runtime.setSun(hour),
     reroll: () => runtime.reroll(),
     destroy() {
       stop.abort();

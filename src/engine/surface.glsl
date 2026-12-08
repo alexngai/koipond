@@ -158,15 +158,15 @@ vec4 surfaceSheenAt(vec2 p, float x) {
     }
   }
 
-  vec3 sheenCol = mix(u_sheenNight, u_sheenDay, u_day);
-  vec3 glintCol = mix(vec3(0.80, 0.91, 1.0), vec3(1.0, 1.0, 1.0), u_day);
+  vec3 sheenCol = mix(u_sheenNight, u_sheenDay, u_day) * u_sunTint;
+  vec3 glintCol = mix(vec3(0.80, 0.91, 1.0), vec3(1.0, 1.0, 1.0), u_day) * u_causticTint;
   float totalA = clamp(sheenA + veilA + glintA, 0.0, 0.96);
   vec3 premul = sheenCol * (sheenA + veilA) + glintCol * glintA;
 
   // How rough the sea is: patches that come and go, with more foam and bubbles.
   float sea = smoothstep(-0.3, 0.3, noise(p * 0.55 - swDir * (tSw * 0.25) + u_seed * 1.7).x);
   float web = u_foam > 0.001 ? foamWebAt(p, ph, sea, swDir) : 0.0; // over the sheen
-  vec4 col = vec4(mix(vec3(0.30, 0.43, 0.46), vec3(0.92, 0.98, 1.0), u_day) * web + premul * (1.0 - web), web + totalA * (1.0 - web));
+  vec4 col = vec4(mix(vec3(0.30, 0.43, 0.46), vec3(0.92, 0.98, 1.0), u_day) * u_sunTint * web + premul * (1.0 - web), web + totalA * (1.0 - web));
   vec4 bub = u_bubbles > 0.001 ? bubblesAt(p, ph, sea, swDir, swPerp, sc) : vec4(0.0); // over it all
   return bub + col * (1.0 - bub.a);
 }
