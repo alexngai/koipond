@@ -1177,10 +1177,9 @@ export function createTerrainSurfaceFx(terrain: ForestTerrain, cell: number) {
 
   const MAX_LEAF_SPEED = CURRENT * 1.35;
   const MAX_LEAF_SPIN = 1.6;
-  const STUCK_RADIUS = 0.07;
-  const STUCK_FADE_START = 5.0;
-  const STUCK_FADE_END = 7.0;
-  const LIFE_FADE_DUR = 2.0;
+  const STUCK_RADIUS = 0.08;
+  const STUCK_FADE_START = 4.0;
+  const STUCK_FADE_END = 5.5;
 
   const leaves = Array.from({ length: Math.max(4, Math.round(area / 74000)) }, () => ({
     x: 0,
@@ -1193,8 +1192,6 @@ export function createTerrainSurfaceFx(terrain: ForestTerrain, cell: number) {
     hue: 0,
     sat: 0,
     light: 0,
-    age: 0,
-    maxLife: 32,
     stuckTime: 0,
     alpha: 1,
     path: new Path2D(),
@@ -1242,8 +1239,6 @@ export function createTerrainSurfaceFx(terrain: ForestTerrain, cell: number) {
     }
     l.anchorX = l.x;
     l.anchorY = l.y;
-    l.age = 0;
-    l.maxLife = 300;
     l.stuckTime = 0;
     l.alpha = 1;
     l.turn = Math.random() * 6.283;
@@ -1300,7 +1295,6 @@ export function createTerrainSurfaceFx(terrain: ForestTerrain, cell: number) {
       for (const l of leaves) {
         const inWin = l.x >= 0 && l.x <= w && l.y >= 0 && l.y <= h;
         if (
-          l.age >= l.maxLife ||
           l.stuckTime >= STUCK_FADE_END ||
           l.x < -2.2 * EDGE ||
           l.x > w + 2.2 * EDGE ||
@@ -1310,7 +1304,6 @@ export function createTerrainSurfaceFx(terrain: ForestTerrain, cell: number) {
           placeLeaf(l, false);
         }
         if (dt) {
-          l.age += dt;
           const [ax, ay] = terrainFlowAt(terrain, l.x, l.y);
           let [bx, by] = terrainFlowAt(terrain, l.x + (ax * dt) / 2, l.y + (ay * dt) / 2);
           // Outside the live window boundary, keep leaves gliding smoothly off-screen along the
@@ -1357,21 +1350,20 @@ export function createTerrainSurfaceFx(terrain: ForestTerrain, cell: number) {
           const omega = clamp(0.45 * terrainCurlAt(terrain, l.x, l.y) + l.spin, -MAX_LEAF_SPIN, MAX_LEAF_SPIN);
           l.turn += omega * dt;
 
-          // Track whether the leaf is stuck or oscillating inside a small pocket; fade out & recycle if so.
+          // Only count continuous time spent trapped inside STUCK_RADIUS; escaping resets the timer to 0
+          // so normally drifting leaves always make it all the way downstream.
           if (Math.hypot(l.x - l.anchorX, l.y - l.anchorY) < STUCK_RADIUS) {
             l.stuckTime += dt;
           } else {
             l.anchorX = l.x;
             l.anchorY = l.y;
-            l.stuckTime = Math.max(0, l.stuckTime - dt * 2);
+            l.stuckTime = 0;
           }
         }
-        const lifeFade = clamp((l.maxLife - l.age) / LIFE_FADE_DUR, 0, 1);
-        const stuckFade =
+        l.alpha =
           l.stuckTime <= STUCK_FADE_START
             ? 1
             : clamp((STUCK_FADE_END - l.stuckTime) / (STUCK_FADE_END - STUCK_FADE_START), 0, 1);
-        l.alpha = Math.min(lifeFade, stuckFade);
 
         const lift = clamp(terrainDepthAt(terrain, l.x, l.y), 0, 1);
         l.shadow = [9 + 28 * lift, 13 + 38 * lift];
