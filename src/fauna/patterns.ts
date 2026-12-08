@@ -557,4 +557,388 @@ export const patterns = {
       },
     };
   },
+
+  /** Regal Blue Tang: vivid cobalt body, bold ink-black dorsal palette saddle, and electric yellow tail. */
+  blueTang(): SurfacePattern {
+    return {
+      create(): PatternInstance {
+        const light = rand(0.94, 1.06);
+        const baseColor = tintRgb([24, 96, 236], light, 1.05);
+        const finColor = tintRgb([20, 74, 198], light, 1.05);
+        const tailColor = tintRgb([252, 214, 34], light, 1.05);
+        const black = 'rgb(20,24,34)';
+        const patches: Patch[] = [
+          // Bold black palette band sweeping back from behind the eyes toward the tail stalk.
+          {
+            color: black,
+            pts: [
+              [0.14, 0],
+              [0.24, 0.56],
+              [0.54, 0.68],
+              [0.84, 0.34],
+              [0.84, -0.34],
+              [0.54, -0.68],
+              [0.24, -0.56],
+            ],
+          },
+          // Clean cobalt inner oval inside the black saddle (classic palette tang silhouette).
+          { color: baseColor, pts: makeBlob(0.46, 0, 0.14, 0.34, 14) },
+        ];
+        return {
+          baseColor,
+          finColor,
+          tailColor,
+          dorsalColor: black,
+          drawMarkings(ctx, bodyUV, grade) {
+            drawPatches(ctx, patches, bodyUV, grade);
+          },
+        };
+      },
+    };
+  },
+
+  /** Yellow Tang: electric lemon-yellow body with a warm gold dorsal sheen and pale white caudal spine dash. */
+  yellowTang(): SurfacePattern {
+    return {
+      create(): PatternInstance {
+        const light = rand(0.95, 1.05);
+        const baseColor = tintRgb([254, 218, 28], light, 1.06);
+        const finColor = tintRgb([246, 196, 20], light, 1.05);
+        const spinePatch: Patch[] = [
+          {
+            color: 'rgba(255,252,232,0.9)',
+            pts: [
+              [0.78, 0.16],
+              [0.9, 0.12],
+              [0.9, -0.12],
+              [0.78, -0.16],
+            ],
+          },
+        ];
+        return {
+          baseColor,
+          finColor,
+          tailColor: baseColor,
+          dorsalColor: tintRgb([242, 184, 16], light, 1.05),
+          drawMarkings(ctx, bodyUV, grade) {
+            drawPatches(ctx, spinePatch, bodyUV, grade);
+          },
+        };
+      },
+    };
+  },
+
+  /** Lyretail Anthias: vibrant coral-orange (females) with occasional magenta-rose leaders and golden sheen. */
+  anthias(): SurfacePattern {
+    return {
+      create(): PatternInstance {
+        const isMale = Math.random() < 0.22;
+        const light = rand(0.94, 1.06);
+        const baseRgb: RGB = isMale ? [226, 62, 124] : [252, 114, 42];
+        const finRgb: RGB = isMale ? [196, 46, 108] : [244, 88, 38];
+        const tailRgb: RGB = isMale ? [242, 92, 148] : [255, 168, 62];
+        const baseColor = tintRgb(baseRgb, light, 1.06);
+        const finColor = tintRgb(finRgb, light, 1.05);
+        const tailColor = tintRgb(tailRgb, light, 1.05);
+        const sheen: Patch[] = [
+          {
+            color: isMale ? 'rgba(255,156,192,0.42)' : 'rgba(255,214,120,0.48)',
+            pts: [
+              [0.14, 0],
+              [0.42, 0.34],
+              [0.74, 0.16],
+              [0.42, -0.34],
+            ],
+          },
+        ];
+        return {
+          baseColor,
+          finColor,
+          tailColor,
+          drawMarkings(ctx, bodyUV, grade) {
+            drawPatches(ctx, sheen, bodyUV, grade);
+          },
+        };
+      },
+    };
+  },
+
+  /** Parrotfish: vivid chartreuse-lime & aqua-turquoise reef grazer with cobalt tail, rosy mid-bar, and turquoise beak. */
+  parrotfish(): SurfacePattern {
+    return {
+      create(): PatternInstance {
+        const limeMorph = Math.random() < 0.72;
+        const light = rand(0.95, 1.05);
+        // Primary morph matches the classic electric lime-green / turquoise / cobalt-blue parrotfish.
+        const baseColor = tintRgb(limeMorph ? [74, 208, 76] : [42, 196, 178], light, 1.08);
+        const finColor = tintRgb(limeMorph ? [42, 156, 228] : [58, 214, 226], light, 1.06);
+        const tailColor = tintRgb(limeMorph ? [36, 118, 226] : [46, 146, 232], light, 1.06);
+        const dorsalColor = tintRgb(limeMorph ? [34, 158, 214] : [228, 92, 162], light, 1.06);
+        const patches: Patch[] = limeMorph
+          ? [
+              // Bright turquoise beak/snout tip.
+              {
+                color: 'rgba(54,218,214,0.92)',
+                pts: [
+                  [0, 0],
+                  [0.15, 0.56],
+                  [0.15, -0.56],
+                ],
+              },
+              // Warm olive-gold forehead crown just behind the beak.
+              { color: 'rgba(176,198,48,0.72)', pts: makeBlob(0.24, 0, 0.11, 0.48, 14) },
+              // Iconic pale aqua-lavender vertical saddle bar across mid-body.
+              {
+                color: 'rgba(186,216,236,0.62)',
+                pts: [
+                  [0.42, 0.85],
+                  [0.54, 0.85],
+                  [0.54, -0.85],
+                  [0.42, -0.85],
+                ],
+              },
+              // Subtle rosy-pink flank blush & vibrant lime-green posterior back.
+              { color: 'rgba(218,118,162,0.42)', pts: makeBlob(0.38, 0.56, 0.13, 0.26, 12) },
+              { color: 'rgba(218,118,162,0.42)', pts: makeBlob(0.38, -0.56, 0.13, 0.26, 12) },
+              { color: 'rgba(104,234,68,0.68)', pts: makeBlob(0.68, 0, 0.16, 0.44, 14) },
+              // Deep turquoise-cobalt peduncle leading into the blue tail.
+              {
+                color: 'rgba(42,168,208,0.78)',
+                pts: [
+                  [0.82, 0.55],
+                  [1.0, 0.36],
+                  [1.0, -0.36],
+                  [0.82, -0.55],
+                ],
+              },
+            ]
+          : [
+              // Secondary turquoise/magenta morph (Stoplight/Princess parrotfish).
+              {
+                color: 'rgba(232,96,164,0.72)',
+                pts: [
+                  [0.14, 0.72],
+                  [0.28, 0.84],
+                  [0.34, 0.42],
+                  [0.2, 0.3],
+                ],
+              },
+              {
+                color: 'rgba(232,96,164,0.72)',
+                pts: [
+                  [0.14, -0.72],
+                  [0.28, -0.84],
+                  [0.34, -0.42],
+                  [0.2, -0.3],
+                ],
+              },
+              { color: 'rgba(116,238,144,0.64)', pts: makeBlob(0.56, 0, 0.22, 0.42, 16) },
+            ];
+        return {
+          baseColor,
+          finColor,
+          tailColor,
+          dorsalColor,
+          drawMarkings(ctx, bodyUV, grade) {
+            drawPatches(ctx, patches, bodyUV, grade);
+          },
+        };
+      },
+    };
+  },
+
+  /** Triggerfish: bold geometric Clown Triggerfish (charcoal + white spots + yellow tail) or Picasso Triggerfish. */
+  triggerfish(): SurfacePattern {
+    return {
+      create(): PatternInstance {
+        const clown = Math.random() < 0.55;
+        const light = rand(0.95, 1.05);
+        if (clown) {
+          const baseColor = tintRgb([34, 38, 46], light, 1);
+          const yellow = tintRgb([250, 212, 42], light, 1.06);
+          const spots: Patch[] = [
+            // Warm gold dorsal saddle across mid-back.
+            {
+              color: 'rgba(232,196,62,0.88)',
+              pts: [
+                [0.28, 0],
+                [0.42, 0.48],
+                [0.64, 0.38],
+                [0.64, -0.38],
+                [0.42, -0.48],
+              ],
+            },
+            // Bright yellow snout tip.
+            {
+              color: yellow,
+              pts: [
+                [0, 0],
+                [0.14, 0.45],
+                [0.14, -0.45],
+              ],
+            },
+            // Iconic bold white flank polka-spots.
+            { color: 'rgb(244,244,240)', pts: makeBlob(0.36, 0.68, 0.055, 0.22, 12) },
+            { color: 'rgb(244,244,240)', pts: makeBlob(0.52, 0.72, 0.06, 0.24, 12) },
+            { color: 'rgb(244,244,240)', pts: makeBlob(0.68, 0.56, 0.055, 0.22, 12) },
+            { color: 'rgb(244,244,240)', pts: makeBlob(0.36, -0.68, 0.055, 0.22, 12) },
+            { color: 'rgb(244,244,240)', pts: makeBlob(0.52, -0.72, 0.06, 0.24, 12) },
+            { color: 'rgb(244,244,240)', pts: makeBlob(0.68, -0.56, 0.055, 0.22, 12) },
+          ];
+          return {
+            baseColor,
+            finColor: yellow,
+            tailColor: yellow,
+            dorsalColor: 'rgb(238,238,232)',
+            drawMarkings(ctx, bodyUV, grade) {
+              drawPatches(ctx, spots, bodyUV, grade);
+            },
+          };
+        }
+
+        // Picasso Triggerfish: warm sand/cream diamond with bold charcoal wedge, yellow fins, and sky-blue nose bar.
+        const baseColor = tintRgb([228, 218, 186], light, 1.02);
+        const finColor = tintRgb([248, 202, 52], light, 1.06);
+        const dark = 'rgb(40,46,58)';
+        const blue = 'rgb(64,176,232)';
+        const patches: Patch[] = [
+          {
+            color: dark,
+            pts: [
+              [0.36, 0],
+              [0.54, 0.88],
+              [0.72, 0.52],
+              [0.58, 0],
+              [0.72, -0.52],
+              [0.54, -0.88],
+            ],
+          },
+          {
+            color: dark,
+            pts: [
+              [0.78, 0.36],
+              [0.95, 0.22],
+              [0.95, -0.22],
+              [0.78, -0.36],
+            ],
+          },
+          {
+            color: blue,
+            pts: [
+              [0.14, 0.54],
+              [0.23, 0.62],
+              [0.23, -0.62],
+              [0.14, -0.54],
+            ],
+          },
+        ];
+        return {
+          baseColor,
+          finColor,
+          tailColor: dark,
+          dorsalColor: finColor,
+          drawMarkings(ctx, bodyUV, grade) {
+            drawPatches(ctx, patches, bodyUV, grade);
+          },
+        };
+      },
+    };
+  },
+
+  /**
+   * Bluefin Trevally: sleek metallic silver jack with electric cobalt/cyan-blue crescent fins,
+   * glowing blue dorsal & tail stripe, iridescent electric-blue back sheen, and dual blue/navy spots.
+   */
+  bluefinTrevally(): SurfacePattern {
+    return {
+      create(): PatternInstance {
+        const light = rand(0.95, 1.05);
+        const baseColor = tintRgb([154, 184, 206], light, 1.06);
+        const finColor = tintRgb([36, 158, 255], light, 1.1); // vivid electric-blue sickle pectorals
+        const tailColor = tintRgb([16, 118, 255], light, 1.12); // rich electric cobalt forked tail
+        const dorsalColor = tintRgb([20, 146, 255], light, 1.12); // glowing electric-blue dorsal ridge
+        const backBand: Patch[] = [
+          // Bold iridescent electric-blue dorsal band sweeping from behind the head to the tail.
+          {
+            color: 'rgba(26,154,255,0.68)',
+            pts: [
+              [0.16, 0],
+              [0.28, 0.44],
+              [0.64, 0.36],
+              [1.0, 0.28],
+              [1.0, -0.28],
+              [0.64, -0.36],
+              [0.28, -0.44],
+            ],
+          },
+          // Bright electric-cyan dorsal highlight down the centerline.
+          {
+            color: 'rgba(64,204,255,0.58)',
+            pts: [
+              [0.24, 0],
+              [0.42, 0.22],
+              [0.86, 0.14],
+              [0.42, -0.22],
+            ],
+          },
+        ];
+        const darkSpots = Array.from({ length: 12 }, () => ({
+          u: rand(0.18, 0.78),
+          v: rand(-0.52, 0.52),
+          r: rand(0.013, 0.022),
+        }));
+        const blueSpots = Array.from({ length: 10 }, () => ({
+          u: rand(0.2, 0.76),
+          v: rand(-0.48, 0.48),
+          r: rand(0.018, 0.03),
+        }));
+        return {
+          baseColor,
+          finColor,
+          tailColor,
+          dorsalColor,
+          drawMarkings(ctx, bodyUV, grade, c) {
+            const lit = (c.state.lit as number | undefined) ?? 0;
+            drawPatches(ctx, backBand, bodyUV, grade);
+            if (lit > 0.05) {
+              // Hunting flare: electric neon-cyan wash across the upper back.
+              drawPatches(
+                ctx,
+                [
+                  {
+                    color: `rgba(42,196,255,${(0.45 * lit).toFixed(2)})`,
+                    pts: [
+                      [0.12, 0],
+                      [0.34, 0.56],
+                      [0.88, 0.32],
+                      [0.88, -0.32],
+                      [0.34, -0.56],
+                    ],
+                  },
+                ],
+                bodyUV,
+                grade,
+              );
+            }
+            // Vivid electric-cyan speckles + dark navy peppering along the back.
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = grade('rgba(56,210,255,0.88)');
+            for (const s of blueSpots) {
+              const q = bodyUV(s.u, s.v);
+              ctx.beginPath();
+              ctx.arc(q.x, q.y, Math.max(1.1, s.r * c.size * 9.5), 0, Math.PI * 2);
+              ctx.fill();
+            }
+            ctx.fillStyle = grade('rgba(20,38,68,0.72)');
+            for (const s of darkSpots) {
+              const q = bodyUV(s.u, s.v);
+              ctx.beginPath();
+              ctx.arc(q.x, q.y, Math.max(0.85, s.r * c.size * 8.5), 0, Math.PI * 2);
+              ctx.fill();
+            }
+          },
+        };
+      },
+    };
+  },
 };
