@@ -131,6 +131,8 @@ export type PondOptions = {
   time?: Time;
   /** Optional continuous solar hour in [0, 24) (0 midnight, 6 sunrise, 12 midday, 18 sunset); overrides `time`. */
   sun?: number;
+  /** Optional simulation speed multiplier (default 1; e.g. 0.5 for half speed, 2 for double speed). */
+  speed?: number;
   /** Whether it has fish/fauna: true unless given. */
   fish?: boolean;
   /**
@@ -157,6 +159,8 @@ export type Pond = {
   readonly time: Time;
   /** Target continuous solar hour in [0, 24). */
   readonly sun: number;
+  /** Active simulation speed multiplier. */
+  readonly speed: number;
   /** Crossfades to a built-in scene by name. */
   setScene(scene: Scene): void;
   /** Crossfades to any built-in, extended, or custom BiomeSpec. */
@@ -165,6 +169,8 @@ export type Pond = {
   setTime(time: Time): void;
   /** Eases smoothly to any continuous solar hour in [0, 24) (sunrise, midday, golden hour, sunset, twilight, night). */
   setSun(hour: number): void;
+  /** Scales the simulation speed (water, caustics, flora, and fauna together). */
+  setSpeed(speed: number): void;
   /** Lays the active biome out afresh, at random, with new fauna. */
   reroll(): void;
   /** Stops it, and takes its layers off the page. */
@@ -207,6 +213,7 @@ export function createPond(options: PondOptions = {}): Pond | null {
     biome: initialBiome,
     time: options.time === 'night' ? 'night' : 'day',
     sun: options.sun,
+    speed: options.speed,
     root,
     signal: stop.signal,
     flow: options.flow,
@@ -231,10 +238,14 @@ export function createPond(options: PondOptions = {}): Pond | null {
     get sun() {
       return runtime.sun;
     },
+    get speed() {
+      return runtime.speed;
+    },
     setScene: (scene) => runtime.setBiome(resolveBiome(scene)),
     setBiome: (biome) => runtime.setBiome(biome),
     setTime: (time) => runtime.setTime(time),
     setSun: (hour) => runtime.setSun(hour),
+    setSpeed: (speed) => runtime.setSpeed(speed),
     reroll: () => runtime.reroll(),
     destroy() {
       stop.abort();

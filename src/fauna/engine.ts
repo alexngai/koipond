@@ -557,9 +557,9 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
 
       // Draw deepest creatures first (descending z) into `deep` (z >= 0.55) or `mid` (z < 0.55).
       const ordered = [...bState.creatures].sort((a, b) => b.z - a.z);
-      const nowSec = now / 1000;
+      const waterSec = bridge.simTime;
       const liftFn = world.refractsFauna
-        ? (p: Vec2) => ({ x: p.x, y: p.y + world.surface(p.x, p.y, nowSec).elevation })
+        ? (p: Vec2) => ({ x: p.x, y: p.y + world.surface(p.x, p.y, waterSec).elevation })
         : undefined;
       // The swell overhead bends the view of each creature along its slopes, the deeper the further.
       const sheen = world.optics.surfaceSheen;
@@ -570,7 +570,7 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
         const k = 10 * refract * (0.35 + 0.65 * c.z);
         return (p: Vec2) => {
           const q = liftFn ? liftFn(p) : p;
-          const g = slope(p.x, p.y, h, nowSec);
+          const g = slope(p.x, p.y, h, waterSec);
           return { x: q.x + k * g.x, y: q.y + k * g.y };
         };
       };
@@ -732,14 +732,16 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
   } else {
     let lag = 0;
     let prev = performance.now();
+    let simNow = last;
     const loop = (now: number) => {
       if (signal.aborted) return;
-      lag += now - prev;
+      lag += Math.min(now - prev, 100) * bridge.speed;
       prev = now;
       if (lag >= STEP - 2) {
-        const steps = Math.min(4, Math.max(1, Math.floor((lag + 2) / STEP)));
+        const steps = Math.min(8, Math.max(1, Math.floor((lag + 2) / STEP)));
         lag = Math.min(lag - steps * STEP, STEP);
-        frame(now, steps);
+        simNow += steps * STEP;
+        frame(simNow, steps);
       }
       requestAnimationFrame(loop);
     };

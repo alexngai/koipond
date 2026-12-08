@@ -24,6 +24,9 @@ export interface FaunaBridge {
   readonly day: boolean;
   readonly dayValue: number;
   readonly solar: SolarState;
+  readonly speed: number;
+  /** Scaled water/wave simulation clock in seconds (keeps fauna wave refraction in phase with water). */
+  readonly simTime: number;
   readonly glints: ImageBitmap | HTMLCanvasElement | undefined;
   readonly generation: number;
   readonly pointer: Vec2 | null;
@@ -46,6 +49,8 @@ export interface RuntimeOptions {
   time: Time;
   /** Optional continuous solar hour in [0, 24) (overrides `time` when provided). */
   sun?: number;
+  /** Optional simulation speed multiplier (default 1; clamped to [0.1, 4]). */
+  speed?: number;
   root: HTMLElement;
   signal: AbortSignal;
   flow?: boolean;
@@ -81,6 +86,8 @@ export function startRuntime(opts: RuntimeOptions) {
   let solar: SolarState = computeSolar(solarHour);
   let time: Time = solar.daylight >= 0.45 ? 'day' : 'night';
   let day = solar.daylight;
+  const clampSpeed = (v: number) => (Number.isFinite(v) ? Math.max(0.1, Math.min(4, v)) : 1);
+  let speed = clampSpeed(opts.speed ?? 1);
   let generation = 1;
   let nextKey = 1;
   let floorScale = 1;
@@ -250,8 +257,10 @@ export function startRuntime(opts: RuntimeOptions) {
     gl.clear(gl.COLOR_BUFFER_BIT);
   };
 
+  const WATER_TIME_SCALE = 1.5; // waves, caustics, surf, and flora run 50% brisker relative to fauna
   let drawn = performance.now();
   let last = drawn;
+  let simTime = drawn / 1000;
 
   const draw = (now: number, ease = 0.15) => {
     const diff = ((targetSun - solarHour + 36) % 24) - 12;
@@ -259,7 +268,9 @@ export function startRuntime(opts: RuntimeOptions) {
     else solarHour = (((solarHour + diff * ease) % 24) + 24) % 24;
     solar = computeSolar(solarHour);
     day = solar.daylight;
-    const dt = Math.min((now - drawn) / 1000, 0.1);
+    const rawDt = Math.min(Math.max(0, (now - drawn) / 1000), 0.1);
+    const dt = rawDt * speed * WATER_TIME_SCALE;
+    simTime += dt;
     drawn = now;
 
     // Ease weights: last entry in `live` is the active target; earlier entries are outgoing.
@@ -287,7 +298,7 @@ export function startRuntime(opts: RuntimeOptions) {
     clearShared2D();
     used.understory = used.canopy = used.particles = used.goo = used.sky = false;
 
-    const t = now / 1000;
+    const t = simTime;
     const glintPasses: GlintPassInput[] = [];
     for (const entry of live) {
       if (entry.weight < 0.003) continue;
@@ -404,6 +415,12 @@ export function startRuntime(opts: RuntimeOptions) {
     get solar() {
       return solar;
     },
+    get speed() {
+      return speed;
+    },
+    get simTime() {
+      return simTime;
+    },
     get glints() {
       return quality.now.glints ? glintsImg : undefined;
     },
@@ -425,6 +442,12 @@ export function startRuntime(opts: RuntimeOptions) {
     },
     get sun() {
       return targetSun;
+    },
+    get speed() {
+      return speed;
+    },
+    setSpeed(mult: number) {
+      speed = clampSpeed(mult);
     },
     setBiome(next: BiomeSpec) {
       if (next === activeSpec) return;

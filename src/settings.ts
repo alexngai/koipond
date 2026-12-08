@@ -11,6 +11,7 @@ export type Settings = {
   scene: StoredScene | 'random'; // random: a new one for each tab
   time: TimeMode; // auto: continuous solar curve derived from local timezone + date; custom: fixed solar hour slider
   sun: number; // 0..24 solar hour when time === 'custom' (0 midnight, 6 sunrise, 12 midday, 18 sunset)
+  speed: number; // 0.5..2.0 simulation speed multiplier
   clock: boolean;
   search: boolean;
 };
@@ -19,16 +20,19 @@ export const DEFAULTS: Settings = {
   scene: 'random',
   time: 'auto',
   sun: 12,
+  speed: 1,
   clock: true,
   search: true,
 };
 
 // What each may be, so whatever an older version (or a hand) left in storage can't break the page.
 const isSun = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 24;
+const isSpeed = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0.5 && v <= 1.5;
 const VALID: { [K in keyof Settings]: (v: unknown) => boolean } = {
   scene: (v) => v === 'random' || STORED_SCENES.includes(v as StoredScene),
   time: (v) => v === 'auto' || v === 'custom',
   sun: isSun,
+  speed: isSpeed,
   clock: (v) => typeof v === 'boolean',
   search: (v) => typeof v === 'boolean',
 };
