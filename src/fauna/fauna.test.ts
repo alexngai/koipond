@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createWaterWorld, type WaterOptics } from '../engine/world.ts';
-import { createCreature, stepCreature } from './engine.ts';
+import { createCreature, maintainStuckCreatures, stepCreature } from './engine.ts';
 import { species } from './species.ts';
 import type { SurfaceRing } from './types.ts';
 
@@ -172,4 +172,25 @@ test('stripedMarlin recovers from pointer flee and resumes hunting bait balls (n
   const residualAcc = Math.hypot(marlin.acc.x, marlin.acc.y);
   assert.ok(residualAcc < 0.01, `flee acceleration must decay instead of locking marlin in sprint (got ${residualAcc.toFixed(4)})`);
   assert.ok((marlin.state.lit as number) > 0.5, 'marlin lights up and resumes hunting the bait ball');
+});
+
+test('maintainStuckCreatures despawns and respawns fish trapped within radius while leaving moving fish alone', () => {
+  const world = makeWorld();
+  const stuck = createCreature(species.salmon, 200, 200);
+  const moving = createCreature(species.salmon, 600, 400);
+  const stuckId = stuck.id;
+  const movingId = moving.id;
+  const list = [stuck, moving];
+
+  // Simulate 9 seconds: `stuck` oscillates within 5px; `moving` swims 40px/s.
+  for (let i = 0; i < 90; i++) {
+    list[0].x = 200 + Math.sin(i) * 5;
+    list[0].y = 200 + Math.cos(i) * 5;
+    moving.x += 4;
+    maintainStuckCreatures(list, world, 1200, 800, 0.1);
+  }
+
+  assert.notEqual(list[0].id, stuckId, 'stuck fish should despawn and respawn as a fresh creature');
+  assert.equal(list[1].id, movingId, 'moving fish should not despawn');
+  assert.ok((list[0].state.spawnFade as number) > 0, 'respawned fish fades back in');
 });

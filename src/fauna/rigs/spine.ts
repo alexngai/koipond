@@ -14,6 +14,7 @@ export interface FinSpec {
   above?: boolean; // draw over body outline (e.g. dorsal fin on predator)
   marked?: boolean; // the pattern's fin markings on it (whale shark pectorals)
   fold?: number; // swings back about its root by up to this angle (radians), toward flush, as the fish speeds up (marlin)
+  crescent?: boolean; // swept-back curved sickle/crescent pectoral fin (bluefin trevally)
   shape?: readonly number[];
 }
 
@@ -109,14 +110,26 @@ export function spineRig(opts: SpineRigOptions): BodyRig {
       return add(root, add(mul(back, x * cos + y * sin), mul(side, y * cos - x * sin)));
     };
     ctx.beginPath();
-    ctx.moveTo(s[at].x, s[at].y);
-    for (let m = 0; m < shape.length; m++) {
-      const p = place(m, shape[m]);
-      ctx.lineTo(p.x, p.y);
+    if (fin.crescent) {
+      // Swept-back sickle/crescent pectoral fin with arched leading edge and concave trailing edge.
+      const leadCtrl = place(0.9, 0.96);
+      const tip = place(4.6, 1.0);
+      const trailCtrl = place(2.1, 0.42);
+      const rearRoot = place(1.65, 0.08);
+      ctx.moveTo(s[at].x, s[at].y);
+      ctx.quadraticCurveTo(leadCtrl.x, leadCtrl.y, tip.x, tip.y);
+      ctx.quadraticCurveTo(trailCtrl.x, trailCtrl.y, rearRoot.x, rearRoot.y);
+      ctx.closePath();
+    } else {
+      ctx.moveTo(s[at].x, s[at].y);
+      for (let m = 0; m < shape.length; m++) {
+        const p = place(m, shape[m]);
+        ctx.lineTo(p.x, p.y);
+      }
+      const tip = place(shape.length - 2, 0.35);
+      ctx.lineTo(tip.x, tip.y);
+      ctx.closePath();
     }
-    const tip = place(shape.length - 2, 0.35);
-    ctx.lineTo(tip.x, tip.y);
-    ctx.closePath();
     ctx.fillStyle = dc.color(c.pattern.finColor);
     ctx.shadowColor = dc.color(c.pattern.baseColor);
     ctx.shadowBlur = !shadowPass && c.glow > 0 ? 2 : 0;
@@ -136,8 +149,9 @@ export function spineRig(opts: SpineRigOptions): BodyRig {
     const toward = sub(s[s.length - 2], base);
     const back = norm(mul(toward, -1));
     const across = ortho(toward);
+    const tailCss = dc.color(c.pattern.tailColor ?? c.pattern.finColor);
     if (tail.shape === 'lunate') {
-      // Swept crescent caudal fin (whale shark / tuna / manta-adjacent fast cruisers).
+      // Swept crescent caudal fin (whale shark / tuna / parrotfish).
       const span = tail.width * c.size * 3.2;
       const len = tail.length * c.size;
       const sweepDir = norm(add(back, mul(across, -0.35 * c.sway)));
@@ -153,7 +167,7 @@ export function spineRig(opts: SpineRigOptions): BodyRig {
       ctx.quadraticCurveTo(notch.x, notch.y, botTip.x, botTip.y);
       ctx.quadraticCurveTo(botMid.x, botMid.y, base.x, base.y);
       ctx.closePath();
-      ctx.fillStyle = dc.color(c.pattern.finColor);
+      ctx.fillStyle = tailCss;
       ctx.fill();
       return;
     }
@@ -174,7 +188,7 @@ export function spineRig(opts: SpineRigOptions): BodyRig {
       ];
       pts.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
       ctx.closePath();
-      ctx.fillStyle = dc.color(c.pattern.finColor);
+      ctx.fillStyle = tailCss;
       ctx.fill();
     }
   };

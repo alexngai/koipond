@@ -14,6 +14,8 @@ export interface SurfaceRing {
 export interface PatternInstance {
   baseColor: string;
   finColor: string;
+  /** Optional distinct tail fin color (defaults to `finColor`). */
+  tailColor?: string;
   headColor?: string;
   /** The spine rig's dorsal fin, if not `finColor` (the marlin's dark sail). */
   dorsalColor?: string;

@@ -12,12 +12,14 @@ let settings = await load();
 const query = new URLSearchParams(location.search);
 const flag = (name: string) => (query.has(name) ? query.get(name) !== '0' : undefined);
 const sunParam = query.has('sun') ? Number(query.get('sun')) : undefined;
+const speedParam = query.has('speed') ? Number(query.get('speed')) : undefined;
 settings = {
   ...settings,
   ...valid({
     scene: query.get('scene'),
     time: sunParam !== undefined && Number.isFinite(sunParam) ? 'custom' : query.get('time'),
     sun: sunParam,
+    speed: speedParam,
     clock: flag('clock'),
     search: flag('search'),
   }),
@@ -36,6 +38,7 @@ let sun = sunNow();
 const water = createPond({
   scene: pub(pick()),
   sun,
+  speed: settings.speed,
   zIndex: 'auto',
   quality: query.has('quality') ? Number(query.get('quality')) : undefined,
   flow: query.has('flow'),
@@ -62,8 +65,12 @@ if (water) {
 const clock = $('[data-clock]');
 const autoSolar = $('[data-auto-solar]');
 const sunLabel = $('[data-sun-label]');
+const speedLabel = $('[data-speed-label]');
 const updateSunLabel = (h: number) => {
   sunLabel.textContent = `${formatSolarHour(h)} · ${solarPhaseLabel(h)}`;
+};
+const updateSpeedLabel = (s: number) => {
+  speedLabel.textContent = `${s.toFixed(2).replace(/0$/, '')}×`;
 };
 const tick = () => {
   const now = new Date();
@@ -112,21 +119,28 @@ const fill = () => {
     }
   }
   updateSunLabel(settings.sun);
+  updateSpeedLabel(settings.speed);
 };
 form.addEventListener('input', () => {
   const data = new FormData(form);
   const was = settings;
   const sunVal = Number(data.get('sun'));
+  const speedVal = Number(data.get('speed'));
   settings = {
     scene: data.get('scene') as Settings['scene'],
     time: data.get('time') as Settings['time'],
     sun: Number.isFinite(sunVal) ? sunVal : was.sun,
+    speed: Number.isFinite(speedVal) ? speedVal : was.speed,
     clock: data.has('clock'),
     search: data.has('search'),
   };
   save(settings);
   // Random keeps the scene that's showing, for now: the next tab picks a new one.
   if (settings.scene !== was.scene && settings.scene !== 'random') water?.setScene(pub(settings.scene));
+  if (settings.speed !== was.speed) {
+    water?.setSpeed(settings.speed);
+    updateSpeedLabel(settings.speed);
+  }
   tick();
   show();
 });

@@ -26,6 +26,12 @@ type BenthosKey = 'rock' | 'shelf' | 'staghorn' | 'table';
 type FloraKey = 'kelp' | 'seagrass' | 'lilies';
 type FaunaKey =
   | 'reefFish'
+  | 'anthias'
+  | 'blueTang'
+  | 'yellowTang'
+  | 'parrotfish'
+  | 'triggerfish'
+  | 'bluefinTrevally'
   | 'garibaldi'
   | 'damsel'
   | 'koi'
@@ -101,8 +107,8 @@ const PRESETS: readonly PresetConfig[] = [
     benthosProfile: 'auto',
     benthosCohesion: 0.68,
     flora: [],
-    fauna: ['damsel', 'reefFish', 'reefShark'],
-    schoolSize: 45,
+    fauna: ['damsel', 'reefFish', 'anthias', 'blueTang', 'yellowTang', 'parrotfish', 'triggerfish', 'bluefinTrevally'],
+    schoolSize: 22,
     glints: 0.5,
   },
   {
@@ -198,6 +204,42 @@ const FAUNA_ITEMS: readonly { key: FaunaKey; label: string; build: (s: StudioSta
     code: (s) => `{ species: species.reefFish, mode: 'school', count: ${s.schoolSize || 24} }`,
   },
   {
+    key: 'anthias',
+    label: 'Anthias',
+    build: () => ({ species: species.anthias, mode: 'school', count: [12, 20] }),
+    code: () => `{ species: species.anthias, mode: 'school', count: [12, 20] }`,
+  },
+  {
+    key: 'blueTang',
+    label: 'Blue Tang',
+    build: () => ({ species: species.blueTang, mode: 'school', count: [2, 4], spread: 140 }),
+    code: () => `{ species: species.blueTang, mode: 'school', count: [2, 4], spread: 140 }`,
+  },
+  {
+    key: 'yellowTang',
+    label: 'Yellow Tang',
+    build: () => ({ species: species.yellowTang, mode: 'school', count: [2, 4], spread: 140 }),
+    code: () => `{ species: species.yellowTang, mode: 'school', count: [2, 4], spread: 140 }`,
+  },
+  {
+    key: 'parrotfish',
+    label: 'Parrotfish',
+    build: () => ({ species: species.parrotfish, mode: 'solitary', count: [2, 3] }),
+    code: () => `{ species: species.parrotfish, mode: 'solitary', count: [2, 3] }`,
+  },
+  {
+    key: 'triggerfish',
+    label: 'Triggerfish',
+    build: () => ({ species: species.triggerfish, mode: 'solitary', count: [1, 2] }),
+    code: () => `{ species: species.triggerfish, mode: 'solitary', count: [1, 2] }`,
+  },
+  {
+    key: 'bluefinTrevally',
+    label: 'Bluefin Trevally',
+    build: () => ({ species: species.bluefinTrevally, mode: 'school', count: [2, 5], spread: 130 }),
+    code: () => `{ species: species.bluefinTrevally, mode: 'school', count: [2, 5], spread: 130 }`,
+  },
+  {
     key: 'garibaldi',
     label: 'Garibaldi',
     build: (s) =>
@@ -218,8 +260,8 @@ const FAUNA_ITEMS: readonly { key: FaunaKey; label: string; build: (s: StudioSta
             species: species.damsel,
             mode: 'resident',
             habitat: 'shelter',
-            minHabitatRadius: 65,
-            count: [8, 14],
+            minHabitatRadius: 90,
+            count: [4, 6],
             clusterPalette: [
               [60, 150, 255],
               [70, 215, 205],

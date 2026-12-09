@@ -576,4 +576,91 @@ export const behaviors = {
       },
     };
   },
+
+  /**
+   * Coral-guided reef cruising: picks a coral shelter, swims toward its perimeter, arcs smoothly
+   * around the outcrop, then hops to another coral colony across the reef. No-op in biomes without
+   * coral habitats (e.g. pelagic or beach), and yields immediately when alarmed.
+   */
+  reefCruise(opts: {
+    habitatKind?: HabitatKind;
+    minRadius?: number;
+    orbitScale?: number;
+    hopInterval?: readonly [number, number];
+    strength?: number;
+    cruiseFactor?: number;
+  } = {}): BehaviorRule {
+    const kind = opts.habitatKind ?? 'shelter';
+    const minRadius = opts.minRadius ?? 32;
+    const orbitScale = opts.orbitScale ?? 1.3;
+    const hopInterval = opts.hopInterval ?? [5, 11];
+    const strength = opts.strength ?? 0.045;
+    const cruiseFactor = opts.cruiseFactor ?? 0.72;
+    return {
+      kind: 'reefCruise',
+      init(c) {
+        c.state.reefTargetIdx = -1;
+        c.state.reefTimer = rand(0.5, hopInterval[1] * 0.6);
+        c.state.reefOrbitSign = Math.random() < 0.5 ? 1 : -1;
+      },
+      step(c, ctx) {
+        if (c.alarmed) return;
+        const shelters = ctx.world.habitats.filter(
+          (h) =>
+            h.kind === kind &&
+            h.r >= minRadius &&
+            h.x >= -h.r * 0.5 &&
+            h.x <= ctx.width + h.r * 0.5 &&
+            h.y >= -h.r * 0.5 &&
+            h.y <= ctx.height + h.r * 0.5,
+        );
+        if (!shelters.length) return;
+
+        let idx = (c.state.reefTargetIdx as number | undefined) ?? -1;
+        let timer = ((c.state.reefTimer as number | undefined) ?? 0) - ctx.dt;
+        if (idx < 0 || idx >= shelters.length || timer <= 0) {
+          // Pick a fresh coral head, favoring a different one when multiple exist.
+          const prev = idx;
+          let picked = Math.floor(Math.random() * shelters.length);
+          if (shelters.length > 1 && picked === prev) {
+            picked = (picked + 1 + Math.floor(Math.random() * (shelters.length - 1))) % shelters.length;
+          }
+          idx = picked;
+          timer = rand(hopInterval[0], hopInterval[1]);
+          const toNew = sub(shelters[idx], c);
+          const cross = toNew.x * c.v.y - toNew.y * c.v.x;
+          c.state.reefOrbitSign = cross >= 0 ? 1 : -1;
+        }
+        c.state.reefTargetIdx = idx;
+        c.state.reefTimer = timer;
+
+        const target = shelters[idx];
+        const sign = (c.state.reefOrbitSign as number | undefined) ?? 1;
+        const to = sub(target, c);
+        const d = Math.max(mag(to), 1);
+        const rad = mul(to, 1 / d);
+        const tan = { x: -rad.y * sign, y: rad.x * sign };
+
+        const orbitR = target.r * orbitScale + 18;
+        const radialWeight = clamp((d - orbitR) / Math.max(orbitR, 65), -1.1, 1.35);
+        let desiredDir = norm(add(tan, rad, radialWeight * 1.15));
+
+        // Gently curve around any other intervening coral head so fish weave between outcrops.
+        for (let i = 0; i < shelters.length; i++) {
+          if (i === idx) continue;
+          const other = shelters[i];
+          const away = sub(c, other);
+          const od = mag(away);
+          const avoidR = other.r * 0.9 + 16;
+          if (od > 1 && od < avoidR) {
+            const push = (1 - od / avoidR) * 0.9;
+            desiredDir = norm(add(desiredDir, mul(away, 1 / od), push));
+          }
+        }
+
+        const want = mul(desiredDir, c.speed * cruiseFactor);
+        c.v = lerpV(c.v, want, strength);
+      },
+    };
+  },
 };
