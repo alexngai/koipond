@@ -300,13 +300,18 @@ export function startRuntime(opts: RuntimeOptions) {
 
     const t = simTime;
     const glintPasses: GlintPassInput[] = [];
+    const surfByKey = new Map<number, GlintPassInput['surf']>();
     for (const entry of live) {
       if (entry.weight < 0.003) continue;
       const gp = entry.instance.glintPass(entry.weight);
-      if (gp) glintPasses.push(gp);
+      if (gp) {
+        glintPasses.push(gp);
+        if (gp.surf) surfByKey.set(entry.key, gp.surf);
+      }
     }
-    // The fauna catch the caustics only at the higher quality levels; flora that ask for them always do.
-    const floraGlints = live.some((e) => e.weight >= 0.003 && e.spec.optics.floraCaustics !== false && e.spec.flora.length > 0);
+    // The fauna catch the caustics only at the higher quality levels; flora do unless quality disables floraGlints.
+    const floraGlints =
+      quality.now.floraGlints && live.some((e) => e.weight >= 0.003 && e.spec.optics.floraCaustics !== false && e.spec.flora.length > 0);
     if (glintsRenderer && glintPasses.length && (quality.now.glints || floraGlints)) {
       const cw = Math.max(1, Math.ceil((stage.w * stage.zoom) / 2));
       const ch = Math.max(1, Math.ceil((stage.h * stage.zoom) / 2));
@@ -320,14 +325,16 @@ export function startRuntime(opts: RuntimeOptions) {
       entry.instance.draw(slots, t, dt, entry.weight, day);
     }
     // The composable surface layers (sky sheen, sun glints, bubbles), over any biome that turns them on.
-    drawSurfaceLayers(
-      surfaceGL,
-      CELL * surfaceScale,
-      t,
-      day,
-      live.map((e) => ({ weight: e.weight, optics: e.spec.optics, ...e.swell, surf: e.instance.glintPass(e.weight)?.surf })),
-      solar,
-    );
+    if (quality.now.surfaceFx) {
+      drawSurfaceLayers(
+        surfaceGL,
+        CELL * surfaceScale,
+        t,
+        day,
+        live.map((e) => ({ weight: e.weight, optics: e.spec.optics, ...e.swell, surf: surfByKey.get(e.key) })),
+        solar,
+      );
+    }
 
     if (used.goo && gooAllocated) gooPipe?.draw();
     for (const slot of ['understory', 'canopy', 'particles', 'sky'] as const) {
@@ -387,9 +394,19 @@ export function startRuntime(opts: RuntimeOptions) {
   });
 
   if (!still) {
+    let wasHidden = document.hidden;
     const loop = (now: number) => {
       if (opts.signal.aborted) return;
-      if (now - last >= 32) draw((last = now));
+      if (document.hidden) {
+        wasHidden = true;
+      } else {
+        if (wasHidden) {
+          wasHidden = false;
+          drawn = last = now;
+        }
+        const interval = 1000 / quality.now.waterFps - 1.5;
+        if (now - last >= interval) draw((last = now));
+      }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
