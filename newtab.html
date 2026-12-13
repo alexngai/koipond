@@ -80,6 +80,89 @@
           <label class="check"><input type="checkbox" name="clock" />Clock</label>
           <label class="check"><input type="checkbox" name="search" />Search box</label>
         </fieldset>
+
+        <details class="advanced-section" data-advanced>
+          <summary>
+            <span>Advanced</span>
+            <svg class="chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+          </summary>
+
+          <div class="advanced-body">
+            <fieldset>
+              <div class="legend-row">
+                <legend>Render Quality</legend>
+                <span class="perf-badge" data-perf-status>60 fps · Auto</span>
+              </div>
+              <div class="pills pills-wrap">
+                <label><input class="visually-hidden" type="radio" name="quality" value="auto" />Auto</label>
+                <label><input class="visually-hidden" type="radio" name="quality" value="0" />Ultra</label>
+                <label><input class="visually-hidden" type="radio" name="quality" value="1" />High</label>
+                <label><input class="visually-hidden" type="radio" name="quality" value="2" />Balanced</label>
+                <label><input class="visually-hidden" type="radio" name="quality" value="3" />Low</label>
+                <label><input class="visually-hidden" type="radio" name="quality" value="4" />Saver</label>
+              </div>
+              <div class="adv-hint">Auto steps down shadows, caustics, and resolution if FPS drops.</div>
+            </fieldset>
+
+            <fieldset>
+              <label class="check"><input type="checkbox" name="fauna" />Show fish &amp; wildlife</label>
+            </fieldset>
+
+            <div class="scene-scope-header" data-scene-heading>This Scene · Reef</div>
+
+            <fieldset>
+              <legend>Species</legend>
+              <div class="toggle-pills" data-species-pills></div>
+            </fieldset>
+
+            <fieldset data-palette-section>
+              <legend>Water Palette</legend>
+              <div class="pills pills-wrap">
+                <label><input class="visually-hidden" type="radio" name="palette" value="default" /><span class="swatch" style="background: linear-gradient(135deg, #4db8a4, #144666)"></span>Default</label>
+                <label><input class="visually-hidden" type="radio" name="palette" value="emerald" /><span class="swatch" style="background: #26736a"></span>Emerald</label>
+                <label><input class="visually-hidden" type="radio" name="palette" value="tropical" /><span class="swatch" style="background: #3ec7c4"></span>Tropical</label>
+                <label><input class="visually-hidden" type="radio" name="palette" value="pelagic" /><span class="swatch" style="background: #164d7d"></span>Pelagic</label>
+                <label><input class="visually-hidden" type="radio" name="palette" value="jade" /><span class="swatch" style="background: #2e6b52"></span>Jade</label>
+                <label><input class="visually-hidden" type="radio" name="palette" value="lagoon" /><span class="swatch" style="background: #2b4d6e"></span>Lagoon</label>
+              </div>
+            </fieldset>
+
+            <fieldset>
+              <legend>Water &amp; Light</legend>
+              <label class="check" data-flora-caustics-row><input type="checkbox" name="floraCaustics" />Plant caustics</label>
+              <div class="adv-sliders">
+                <div class="adv-slider-row" data-slider-row="glints">
+                  <div class="sun-meta"><span>Caustic Glints</span><span data-val="glints">0.45</span></div>
+                  <input class="speed-range" type="range" name="glints" min="0" max="1" step="0.05" value="0.45" />
+                </div>
+                <div class="adv-slider-row" data-slider-row="sheen">
+                  <div class="sun-meta"><span>Sky Sheen</span><span data-val="sheen">0.00</span></div>
+                  <input class="speed-range" type="range" name="sheen" min="0" max="1" step="0.05" value="0" />
+                </div>
+                <div class="adv-slider-row" data-slider-row="sunGlints">
+                  <div class="sun-meta"><span>Sun Glints</span><span data-val="sunGlints">0.00</span></div>
+                  <input class="speed-range" type="range" name="sunGlints" min="0" max="1" step="0.05" value="0" />
+                </div>
+                <div class="adv-slider-row" data-slider-row="rays">
+                  <div class="sun-meta"><span>Light Rays</span><span data-val="rays">0.00</span></div>
+                  <input class="speed-range" type="range" name="rays" min="0" max="1" step="0.05" value="0" />
+                </div>
+                <div class="adv-slider-row" data-slider-row="bubbles">
+                  <div class="sun-meta"><span>Bubbles</span><span data-val="bubbles">0.00</span></div>
+                  <input class="speed-range" type="range" name="bubbles" min="0" max="1" step="0.05" value="0" />
+                </div>
+                <div class="adv-slider-row" data-slider-row="motes">
+                  <div class="sun-meta"><span>Marine Snow</span><span data-val="motes">0.00</span></div>
+                  <input class="speed-range" type="range" name="motes" min="0" max="1" step="0.05" value="0" />
+                </div>
+              </div>
+            </fieldset>
+
+            <div class="adv-footer">
+              <button type="button" class="reset-btn" data-reset-scene>Reset Scene</button>
+            </div>
+          </div>
+        </details>
       </form>
     </dialog>
 

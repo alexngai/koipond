@@ -19,7 +19,10 @@ import { biomes, BUILT_IN_SCENES, resolveBiome, type BuiltInScene } from './biom
 import type { BiomeSpec } from './biomes/types';
 import type { Time } from './engine/world';
 import { startFauna } from './fauna/engine';
-import { quality } from './water/quality';
+import { LEVELS as QUALITY_LEVELS, quality, type QualitySpec } from './water/quality';
+
+export { QUALITY_LEVELS };
+export type { QualitySpec };
 
 export type Scene = BuiltInScene;
 export type { Time };
@@ -149,6 +152,13 @@ export type PondOptions = {
   flow?: boolean;
 };
 
+export type PondStats = {
+  readonly fps: number;
+  readonly qualityLevel: number;
+  readonly qualityLabel: string;
+  readonly qualityPinned: number | null;
+};
+
 export type Pond = {
   /** The element its layers are in: class "koipond", with data-scene and data-time. */
   readonly element: HTMLElement;
@@ -171,6 +181,12 @@ export type Pond = {
   setSun(hour: number): void;
   /** Scales the simulation speed (water, caustics, flora, and fauna together). */
   setSpeed(speed: number): void;
+  /** Pin render quality to a level (0..4) or pass null for adaptive Auto quality. */
+  setQuality(level: number | null): void;
+  /** Toggle fauna simulation and rendering live without recreating WebGL contexts. */
+  setFaunaVisible(visible: boolean): void;
+  /** Current smoothed FPS and active quality tier. */
+  getStats(): PondStats;
   /** Lays the active biome out afresh, at random, with new fauna. */
   reroll(): void;
   /** Stops it, and takes its layers off the page. */
@@ -192,7 +208,6 @@ export function createPond(options: PondOptions = {}): Pond | null {
   root.setAttribute('aria-hidden', 'true');
   root.style.zIndex = String(options.zIndex ?? -1);
   for (const slot of RUNTIME_SLOTS) {
-    if (!fish && FAUNA_SLOTS.has(slot)) continue;
     const canvas = document.createElement('canvas');
     canvas.setAttribute('data-slot', slot);
     if (FAUNA_SLOTS.has(slot)) canvas.className = 'koipond-fish';
@@ -223,7 +238,7 @@ export function createPond(options: PondOptions = {}): Pond | null {
     root.remove();
     return null;
   }
-  if (fish) startFauna(root, stop.signal, runtime.bridge);
+  const faunaCtrl = startFauna(root, stop.signal, runtime.bridge, fish);
   return {
     element: root,
     get scene() {
@@ -246,6 +261,14 @@ export function createPond(options: PondOptions = {}): Pond | null {
     setTime: (time) => runtime.setTime(time),
     setSun: (hour) => runtime.setSun(hour),
     setSpeed: (speed) => runtime.setSpeed(speed),
+    setQuality: (level) => quality.setPin(level),
+    setFaunaVisible: (visible) => faunaCtrl?.setEnabled(visible),
+    getStats: () => ({
+      fps: quality.fps,
+      qualityLevel: quality.level,
+      qualityLabel: quality.now.label,
+      qualityPinned: quality.pinned,
+    }),
     reroll: () => runtime.reroll(),
     destroy() {
       stop.abort();

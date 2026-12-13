@@ -213,6 +213,8 @@ function maybeSpawnVisitors(state: BiomeFaunaState, dt: number, w: number, h: nu
   }
 }
 
+const PRE_KINDS = new Set(['flock', 'predatorChase', 'flee', 'keepDepth']);
+
 export function stepCreature(c: Creature, ctx: BehaviorContext) {
   c.alarmed = false;
   c.state.keepDepthTurn = null;
@@ -220,9 +222,8 @@ export function stepCreature(c: Creature, ctx: BehaviorContext) {
   if (memory !== 1) c.acc = mul(c.acc, memory);
 
   // Separate pre-velocity steering rules (flock, chase, flee, keepDepth) from velocity-shaping rules.
-  const preKinds = new Set(['flock', 'predatorChase', 'flee', 'keepDepth']);
   for (const rule of c.species.behaviors) {
-    if (preKinds.has(rule.kind)) rule.step(c, ctx);
+    if (PRE_KINDS.has(rule.kind)) rule.step(c, ctx);
   }
 
   if (mag(c.acc) > c.maxAccel) c.acc = mul(norm(c.acc), c.maxAccel);
@@ -244,7 +245,7 @@ export function stepCreature(c: Creature, ctx: BehaviorContext) {
   if (m > c.speed) c.v = mul(c.v, c.speed / m);
 
   for (const rule of c.species.behaviors) {
-    if (!preKinds.has(rule.kind)) rule.step(c, ctx);
+    if (!PRE_KINDS.has(rule.kind)) rule.step(c, ctx);
   }
 
   // Turn instead of brake when changing direction.
@@ -399,7 +400,7 @@ export function maintainStuckCreatures(list: Creature[], world: WaterWorld, w: n
   }
 }
 
-export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: FaunaBridge) {
+export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: FaunaBridge, initiallyEnabled = true) {
   const midCanvas = root.querySelector<HTMLCanvasElement>('[data-slot="mid"]');
   const deepCanvas = root.querySelector<HTMLCanvasElement>('[data-slot="deep"]');
   const shadows = root.querySelector<HTMLCanvasElement>('[data-slot="shadows"]');
@@ -410,12 +411,13 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
   const htx = shapes.getContext('2d');
   const deepShapes = document.createElement('canvas');
   const dhtx = deepShapes.getContext('2d');
-  if (!midCanvas || !deepCanvas || !shadows || !mtx || !dtx || !stx || !htx || !dhtx) return;
+  if (!midCanvas || !deepCanvas || !shadows || !mtx || !dtx || !stx || !htx || !dhtx) return null;
 
   const blurs = 'filter' in stx;
-  const SHADOW = { scale: blurs ? 0.5 : 0.2, blur: 3, deepBlur: 14, alpha: 0.45 };
+  const SHADOW = { scale: 0.5, blur: 3, deepBlur: 14, alpha: 0.45 };
   const grader = createColorGrader();
 
+  let enabled = initiallyEnabled;
   let w = 0;
   let h = 0;
   let fishDpr = 1;
@@ -437,10 +439,28 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
   deepCanvas.height = 1;
   deepCanvas.style.visibility = 'hidden';
 
+  const shrinkAll = () => {
+    midCanvas.width = midCanvas.height = 1;
+    midCanvas.style.visibility = 'hidden';
+    deepCanvas.width = deepCanvas.height = 1;
+    deepCanvas.style.visibility = 'hidden';
+    deepAllocated = false;
+    deepWasShown = false;
+    shadows.width = shadows.height = shapes.width = shapes.height = deepShapes.width = deepShapes.height = 1;
+    shadows.style.visibility = 'hidden';
+  };
+
   const resize = () => {
-    fishDpr = stage.dpr(quality.now.fish);
     w = stage.w;
     h = stage.h;
+    if (!enabled) {
+      shrinkAll();
+      return;
+    }
+    const q = quality.now;
+    fishDpr = stage.dpr(q.fish);
+    SHADOW.scale = blurs ? q.shadowScale : Math.min(0.2, q.shadowScale);
+    midCanvas.style.visibility = '';
     midCanvas.width = Math.max(1, Math.round(w * fishDpr));
     midCanvas.height = Math.max(1, Math.round(h * fishDpr));
     mtx.setTransform(fishDpr, 0, 0, fishDpr, 0, 0);
@@ -450,10 +470,22 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
       dtx.setTransform(fishDpr, 0, 0, fishDpr, 0, 0);
       deepWasShown = true;
     }
-    shadows.width = shapes.width = deepShapes.width = Math.max(1, Math.ceil(w * SHADOW.scale));
-    shadows.height = shapes.height = deepShapes.height = Math.max(1, Math.ceil(h * SHADOW.scale));
-    htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
-    dhtx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
+    if (q.shadows === 'off') {
+      shadows.width = shadows.height = shapes.width = shapes.height = deepShapes.width = deepShapes.height = 1;
+      shadows.style.visibility = 'hidden';
+    } else {
+      shadows.style.visibility = '';
+      shadows.width = shapes.width = Math.max(1, Math.ceil(w * SHADOW.scale));
+      shadows.height = shapes.height = Math.max(1, Math.ceil(h * SHADOW.scale));
+      htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
+      if (q.shadows === 'full') {
+        deepShapes.width = shadows.width;
+        deepShapes.height = shadows.height;
+        dhtx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, 0, 0);
+      } else {
+        deepShapes.width = deepShapes.height = 1;
+      }
+    }
   };
   resize();
   window.addEventListener('resize', resize, { signal });
@@ -481,7 +513,7 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
 
     mtx.clearRect(0, 0, w, h);
     if (deepWasShown && deepAllocated) dtx.clearRect(0, 0, w, h);
-    htx.clearRect(0, 0, w, h);
+    if (quality.now.shadows !== 'off') htx.clearRect(0, 0, w, h);
     if (deepShadowDirty) {
       dhtx.clearRect(0, 0, w, h);
       deepShadowDirty = false;
@@ -558,24 +590,27 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
       // Draw deepest creatures first (descending z) into `deep` (z >= 0.55) or `mid` (z < 0.55).
       const ordered = [...bState.creatures].sort((a, b) => b.z - a.z);
       const waterSec = bridge.simTime;
-      const liftFn = world.refractsFauna
-        ? (p: Vec2) => ({ x: p.x, y: p.y + world.surface(p.x, p.y, waterSec).elevation })
-        : undefined;
+      const q = quality.now;
+      const liftFn =
+        q.refract && world.refractsFauna
+          ? (p: Vec2) => ({ x: p.x, y: p.y + world.surface(p.x, p.y, waterSec).elevation })
+          : undefined;
       // The swell overhead bends the view of each creature along its slopes, the deeper the further.
       const sheen = world.optics.surfaceSheen;
-      const refract = sheen?.refract ?? 0;
+      const refract = q.refract ? (sheen?.refract ?? 0) : 0;
       const slope = refract > 0 ? swellSlope(entry.swell.dir, sheen?.scale, sheen?.speed) : undefined;
       const liftFor = (c: Creature) => {
         if (!slope) return liftFn;
         const k = 10 * refract * (0.35 + 0.65 * c.z);
         return (p: Vec2) => {
-          const q = liftFn ? liftFn(p) : p;
+          const qPt = liftFn ? liftFn(p) : p;
           const g = slope(p.x, p.y, h, waterSec);
-          return { x: q.x + k * g.x, y: q.y + k * g.y };
+          return { x: qPt.x + k * g.x, y: qPt.y + k * g.y };
         };
       };
 
-      const drawShadows = shScale > 0.005;
+      const shadowMode = q.shadows;
+      const drawShadows = shadowMode !== 'off' && shScale > 0.005;
       for (const c of ordered) {
         const cFade =
           typeof c.state.despawnFade === 'number'
@@ -606,38 +641,54 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
           color: colorFn,
         });
 
-        // Unified blurred shadow silhouette offset by depth z & local bathymetry (skipped in bottomless water).
-        // Cross-fades smoothly from crisp near-bed shadows into wide diffused deep drop-off shadows.
+        // Unified blurred shadow silhouette offset by depth z & local bathymetry (skipped in bottomless water or Power Saver).
+        // At 'full' quality, cross-fades between crisp shallow and wide diffused deep drop-off shadows;
+        // at 'single' or 'fast', merges into one shadow pass to cut blur/draw cost.
         if (drawShadows) {
           const off = world.shadowOffset(c.x, c.y, c.z);
           const baseLen = Math.hypot(off.x, off.y);
           const [svx, svy] = bridge.solar.shadowVec;
           const offX = baseLen * svx;
           const offY = baseLen * svy;
-          const blurMul = off.blur ?? 1;
-          const deepMix = Math.max(0, Math.min(1, (blurMul - 1) / 2.8));
           const shAlpha = cAlpha * shScale * (off.alpha ?? 1);
-          if (deepMix < 0.96) {
+          if (shadowMode === 'full') {
+            const blurMul = off.blur ?? 1;
+            const deepMix = Math.max(0, Math.min(1, (blurMul - 1) / 2.8));
+            if (deepMix < 0.96) {
+              anyShadow = true;
+              htx.globalAlpha = shAlpha * (1 - deepMix);
+              htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, offX * SHADOW.scale, offY * SHADOW.scale);
+              c.species.rig.draw({
+                ctx: htx,
+                creature: c,
+                world,
+                grader,
+                shadowPass: true,
+                lift,
+                color: () => '#000',
+              });
+            }
+            if (deepMix > 0.04) {
+              anyDeepShadow = true;
+              deepShadowDirty = true;
+              dhtx.globalAlpha = shAlpha * deepMix;
+              dhtx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, offX * SHADOW.scale, offY * SHADOW.scale);
+              c.species.rig.draw({
+                ctx: dhtx,
+                creature: c,
+                world,
+                grader,
+                shadowPass: true,
+                lift,
+                color: () => '#000',
+              });
+            }
+          } else {
             anyShadow = true;
-            htx.globalAlpha = shAlpha * (1 - deepMix);
+            htx.globalAlpha = shAlpha;
             htx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, offX * SHADOW.scale, offY * SHADOW.scale);
             c.species.rig.draw({
               ctx: htx,
-              creature: c,
-              world,
-              grader,
-              shadowPass: true,
-              lift,
-              color: () => '#000',
-            });
-          }
-          if (deepMix > 0.04) {
-            anyDeepShadow = true;
-            deepShadowDirty = true;
-            dhtx.globalAlpha = shAlpha * deepMix;
-            dhtx.setTransform(SHADOW.scale, 0, 0, SHADOW.scale, offX * SHADOW.scale, offY * SHADOW.scale);
-            c.species.rig.draw({
-              ctx: dhtx,
               creature: c,
               world,
               grader,
@@ -689,22 +740,26 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
       deepIdleFrames = 0;
     }
 
-    // Blurred shadow pass (skipped completely in bottomless pelagic biomes).
-    stx.clearRect(0, 0, shadows.width, shadows.height);
-    if (anyShadow || anyDeepShadow) {
-      if (anyShadow) {
-        if (blurs) stx.filter = `blur(${SHADOW.blur * SHADOW.scale}px)`;
-        stx.drawImage(shapes, 0, 0);
+    // Blurred shadow pass (skipped completely in bottomless pelagic biomes or Power Saver).
+    const shadowMode = quality.now.shadows;
+    if (shadowMode !== 'off') {
+      stx.clearRect(0, 0, shadows.width, shadows.height);
+      if (anyShadow || anyDeepShadow) {
+        const useBlur = blurs && shadowMode !== 'fast';
+        if (anyShadow) {
+          if (useBlur) stx.filter = `blur(${SHADOW.blur * SHADOW.scale}px)`;
+          stx.drawImage(shapes, 0, 0);
+        }
+        if (anyDeepShadow) {
+          if (useBlur) stx.filter = `blur(${SHADOW.deepBlur * SHADOW.scale}px)`;
+          stx.drawImage(deepShapes, 0, 0);
+        }
+        if (useBlur) stx.filter = 'none';
+        stx.globalCompositeOperation = 'source-in';
+        stx.fillStyle = `rgba(0, 0, 0, ${SHADOW.alpha})`;
+        stx.fillRect(0, 0, shadows.width, shadows.height);
+        stx.globalCompositeOperation = 'source-over';
       }
-      if (anyDeepShadow) {
-        if (blurs) stx.filter = `blur(${SHADOW.deepBlur * SHADOW.scale}px)`;
-        stx.drawImage(deepShapes, 0, 0);
-      }
-      if (blurs) stx.filter = 'none';
-      stx.globalCompositeOperation = 'source-in';
-      stx.fillStyle = `rgba(0, 0, 0, ${SHADOW.alpha})`;
-      stx.fillRect(0, 0, shadows.width, shadows.height);
-      stx.globalCompositeOperation = 'source-over';
     }
 
     // Caustic glints composited onto mid and deep fauna.
@@ -728,23 +783,48 @@ export function startFauna(root: HTMLElement, signal: AbortSignal, bridge: Fauna
   };
 
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    for (let i = 0; i < 60; i++) frame(last + i * 16);
+    if (enabled) for (let i = 0; i < 60; i++) frame(last + i * 16);
   } else {
     let lag = 0;
     let prev = performance.now();
+    let lastDraw = prev;
     let simNow = last;
+    let wasHidden = document.hidden;
     const loop = (now: number) => {
       if (signal.aborted) return;
-      lag += Math.min(now - prev, 100) * bridge.speed;
-      prev = now;
-      if (lag >= STEP - 2) {
-        const steps = Math.min(8, Math.max(1, Math.floor((lag + 2) / STEP)));
-        lag = Math.min(lag - steps * STEP, STEP);
-        simNow += steps * STEP;
-        frame(simNow, steps);
+      if (document.hidden || !enabled) {
+        wasHidden = true;
+        prev = now;
+      } else {
+        if (wasHidden) {
+          wasHidden = false;
+          prev = lastDraw = now;
+          lag = 0;
+        }
+        lag += Math.min(now - prev, 100) * bridge.speed;
+        prev = now;
+        const drawInterval = 1000 / quality.now.faunaFps - 1.5;
+        if (lag >= STEP - 2 && now - lastDraw >= drawInterval) {
+          const steps = Math.min(8, Math.max(1, Math.floor((lag + 2) / STEP)));
+          lag = Math.min(lag - steps * STEP, STEP);
+          simNow += steps * STEP;
+          lastDraw = now;
+          frame(simNow, steps);
+        }
       }
       requestAnimationFrame(loop);
     };
     requestAnimationFrame(loop);
   }
+
+  return {
+    setEnabled(on: boolean) {
+      if (enabled === on) return;
+      enabled = on;
+      resize();
+      if (enabled && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        frame(performance.now(), 1);
+      }
+    },
+  };
 }
